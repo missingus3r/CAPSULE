@@ -38,6 +38,10 @@ jobs:
       - run: npm test
       - run: npm audit --omit=dev
 
+  build:
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    uses: ./.github/workflows/build.yml
+
   # The same parsers, with input nobody has tried before. A failure prints its
   # seed; running this by hand with that seed repeats it.
   fuzz:

@@ -1,0 +1,3 @@
+# The same bytes on every machine. Windows would otherwise check files out with
+# other line endings, and a build made there would not match the published sums.
+* text=auto eol=lf

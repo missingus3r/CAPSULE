@@ -7,10 +7,10 @@
  * - `sbom.cdx.json`, a CycloneDX bill of materials naming every dependency and
  *   the integrity hash the lockfile pinned it to.
  *
- * It deliberately does not sign anything. Signing needs a key that lives with
- * the maintainer, not in a repository, and a script that quietly signs with
- * whatever key it finds is worse than no signature at all. The command to run
- * is printed at the end.
+ * It deliberately does not sign anything. The published files are signed by
+ * the release workflow, with an identity GitHub gives to that run, so there is
+ * no key to keep or to lose. What this is for is checking them: run it at the
+ * same tag, on any system, and the sums have to be the same.
  *
  * Run with: npm run release
  */
@@ -34,10 +34,12 @@ const ARTEFACTS = [
   "apps/cli/dist",
   "apps/relay/dist",
   "apps/web/dist",
+  "apps/extension/dist",
   "packages/protocol/dist",
   "packages/protocol/vectors",
   "packages/sdk/dist",
   "packages/mixnet/dist",
+  "packages/lan/dist",
 ];
 
 async function* walk(directory) {
@@ -70,7 +72,9 @@ async function checksums() {
       lines.push(`${digest}  ${relative(root, path).replaceAll("\\", "/")}`);
     }
   }
-  lines.sort((left, right) => left.slice(66).localeCompare(right.slice(66)));
+  // Not `localeCompare`, which sorts by the language of the machine.
+  const pathOf = (line) => line.slice(66);
+  lines.sort((left, right) => (pathOf(left) < pathOf(right) ? -1 : 1));
   return lines;
 }
 
@@ -107,7 +111,7 @@ async function buildSbom(version) {
       ...(hash ? { hashes: [hash] } : {}),
     });
   }
-  components.sort((left, right) => left.purl.localeCompare(right.purl));
+  components.sort((left, right) => (left.purl < right.purl ? -1 : 1));
 
   return {
     bomFormat: "CycloneDX",
@@ -148,9 +152,7 @@ console.log(`CAPSULE ${version}`);
 console.log(`  release/SHA256SUMS   ${sums.length} files`);
 console.log(`  release/sbom.cdx.json  ${sbom.components.length} components`);
 console.log("");
-console.log("Sign the checksums with your own key before publishing, e.g.:");
-console.log("  minisign -Sm release/SHA256SUMS");
-console.log("  gpg --armor --detach-sign release/SHA256SUMS");
-console.log("");
-console.log("Publish the signature and your public key next to the release,");
-console.log("and never inside this repository.");
+console.log("Compare with the sums published for this version:");
+console.log(
+  `  gh release download v${version} --repo missingus3r/CAPSULE --pattern SHA256SUMS --output - | diff - release/SHA256SUMS`,
+);
