@@ -1,4 +1,8 @@
-import { fromBase64Url, type CapsuleSiteRecord } from "@capsule/protocol";
+import {
+  fromBase64Url,
+  randomIndex,
+  type CapsuleSiteRecord,
+} from "@capsule/protocol";
 import type { RelayInfo, RelayPublicConfig } from "@capsule/sdk";
 import {
   MixClient,
@@ -125,20 +129,22 @@ export function buildMixNetwork(options: MixNetworkOptions): MixNetwork {
 
   const provider = options.providerUrl
     ? byUrl.get(options.providerUrl)
-    : [...byUrl.values()][Math.floor(Math.random() * byUrl.size)];
+    : [...byUrl.values()][randomIndex(byUrl.size)];
   if (!provider) {
     throw new Error("The chosen provider does not run a mix node");
   }
 
-  // A path is built from relays other than the destination, so the usable
-  // length is bounded by how many the directory actually holds.
+  // No host repeats within a path, and the way back also leaves out the
+  // destination, so it is always the shorter of the two. That is the length
+  // reported: a path is as good as its weaker half.
   const requested = options.pathLength ?? 3;
-  const pathLength = Math.max(1, Math.min(requested, byUrl.size));
+  const hosts = new Set([...byUrl.keys()].map((url) => new URL(url).host));
+  const pathLength = Math.max(1, Math.min(requested, hosts.size - 1));
 
   const clientOptions = {
     nodes: [...byUrl.values()],
     provider,
-    pathLength,
+    pathLength: requested,
     ...(options.meanDelayMs !== undefined
       ? { meanDelayMs: options.meanDelayMs }
       : {}),

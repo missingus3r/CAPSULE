@@ -10,11 +10,12 @@ import {
   rename,
   rm,
   stat,
+  statfs,
   unlink,
   writeFile,
 } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import type { RelayConfig } from "./config.js";
+import { DEFAULTS, type RelayConfig } from "./config.js";
 import {
   RelayHttpError,
   badRequest,
@@ -277,6 +278,22 @@ export class CapsuleStorage {
     this.replicaBytes = replicas;
   }
 
+  /**
+   * Refuses to take on bytes the host has no room for.
+   *
+   * Capsules with an expiry have no ceiling of their own, so the only thing
+   * between a busy hour and a full disk is this. A full disk does not stop at
+   * the relay: it stops whatever else runs on the machine.
+   */
+  private async assertDiskSpace(): Promise<void> {
+    const floor = this.config.minFreeBytes ?? DEFAULTS.minFreeBytes;
+    if (floor <= 0) return;
+    const { bavail, bsize } = await statfs(this.rootDirectory);
+    if (bavail * bsize < floor) {
+      throw insufficientStorage("This relay is out of space for now");
+    }
+  }
+
   async checkHealth(): Promise<void> {
     await access(
       this.capsulesDirectory,
@@ -363,17 +380,35 @@ export class CapsuleStorage {
 
   async create(input: CreateCapsuleInput): Promise<CreateCapsuleOutput> {
     this.validateCreateInput(input);
-    const persistent = input.expiresInSeconds === null;
+    await this.assertDiskSpace();
+    if (input.expiresInSeconds !== null) return this.allocate(input);
+
+    // Checked and taken in one step, before anything is awaited: requests that
+    // arrive together would otherwise all be promised the same last bytes.
     if (
-      persistent &&
       this.persistentBytes + input.totalCiphertextBytes >
-        this.config.maxPersistentBytes
+      this.config.maxPersistentBytes
     ) {
       throw insufficientStorage(
         "This relay has no space left for capsules without expiry",
       );
     }
+    this.persistentBytes += input.totalCiphertextBytes;
+    try {
+      return await this.allocate(input);
+    } catch (error) {
+      this.persistentBytes = Math.max(
+        0,
+        this.persistentBytes - input.totalCiphertextBytes,
+      );
+      throw error;
+    }
+  }
 
+  private async allocate(
+    input: CreateCapsuleInput,
+  ): Promise<CreateCapsuleOutput> {
+    const persistent = input.expiresInSeconds === null;
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const capsuleId = randomBase64Url(24);
       const readToken = randomBase64Url(32);
@@ -421,7 +456,6 @@ export class CapsuleStorage {
           },
         );
         await rename(temporary, target);
-        if (persistent) this.persistentBytes += record.totalCiphertextBytes;
         return {
           capsuleId,
           readToken,
@@ -509,6 +543,7 @@ export class CapsuleStorage {
     ciphertext: Buffer,
     writeToken: string | undefined,
   ): Promise<"created" | "unchanged"> {
+    await this.assertDiskSpace();
     return this.mutex.run(capsuleId, async () => {
       const record = await this.readRecord(capsuleId);
       this.authorize(record, writeToken, "write");
@@ -726,16 +761,23 @@ export class CapsuleStorage {
       try {
         await this.mutex.run(entry.name, async () => {
           const record = await this.readStoredRecord(entry.name);
-          // A capsule without expiry is only removed by its owner capability.
-          if (
-            record.expiresAt !== null &&
-            Date.parse(record.expiresAt) <= Date.now()
-          ) {
-            await rm(this.capsuleDirectory(entry.name), {
-              recursive: true,
-              force: true,
-            });
-            removed += 1;
+          // A finished capsule without expiry is only removed by its owner
+          // capability.
+          const expired =
+            record.expiresAt === null
+              ? await this.isAbandoned(record)
+              : Date.parse(record.expiresAt) <= Date.now();
+          if (!expired) return;
+          await rm(this.capsuleDirectory(entry.name), {
+            recursive: true,
+            force: true,
+          });
+          removed += 1;
+          if (record.expiresAt === null) {
+            this.persistentBytes = Math.max(
+              0,
+              this.persistentBytes - record.totalCiphertextBytes,
+            );
           }
         });
       } catch {
@@ -743,6 +785,24 @@ export class CapsuleStorage {
       }
     }
     return { removed, errors };
+  }
+
+  /**
+   * Whether space without expiry was reserved and then left unused.
+   *
+   * The reservation counts from the first request, before a byte arrives, so
+   * that two uploads cannot both be promised the last of it. One that is never
+   * finished would hold that space for good, for free. The clock restarts with
+   * every chunk, so a slow upload is not an abandoned one.
+   */
+  private async isAbandoned(record: StoredCapsuleRecord): Promise<boolean> {
+    if (await this.isFinalized(record.capsuleId)) return false;
+    const chunks = await stat(
+      join(this.capsuleDirectory(record.capsuleId), "chunks"),
+    );
+    const lastActivity = Math.max(Date.parse(record.createdAt), chunks.mtimeMs);
+    const ttl = this.config.unfinishedTtlMs ?? DEFAULTS.unfinishedTtlMs;
+    return Date.now() - lastActivity > ttl;
   }
 
   // --- Replicas --------------------------------------------------------------
@@ -801,6 +861,11 @@ export class CapsuleStorage {
         return "held";
       } catch (error) {
         if (!isNodeError(error, "ENOENT")) throw error;
+      }
+      try {
+        await this.assertDiskSpace();
+      } catch {
+        return "no_space";
       }
       // Checked inside the lock, so two records racing for the last of the
       // budget cannot both be told there is room.

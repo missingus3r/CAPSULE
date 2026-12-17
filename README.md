@@ -561,11 +561,11 @@ node apps/cli/dist/index.js combine "capsule-share:…" "capsule-share:…"
 
 ### Anonymisation, one switch at a time
 
-`--pad` hides the size, `--scrub` removes embedded metadata (EXIF and GPS from
+The size is hidden unless you pass `--no-pad`. `--scrub` removes embedded metadata (EXIF and GPS from
 JPEG, text chunks from PNG, XMP from PDF, author and company from Office files,
 and it _reports_ what it could not remove instead of silently skipping it),
 `--hide-name` replaces the filename and mime type, `--jitter <ms>` spaces the
-uploads. `--anonymous` turns on all four.
+uploads. `--anonymous` turns on all of them.
 
 ---
 

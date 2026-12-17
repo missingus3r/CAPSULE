@@ -16,6 +16,7 @@ import {
   verifyAnnouncement,
   type RelayIdentity,
 } from "./identity.js";
+import { outboundFetch, type FetchLike } from "./outbound.js";
 
 /**
  * The relay directory.
@@ -69,8 +70,6 @@ export interface PublicPeer {
   nickname?: string;
   lastSeenAt: string;
 }
-
-type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 interface PeerDirectoryOptions {
   fetchImpl?: FetchLike;
@@ -194,7 +193,7 @@ export class PeerDirectory {
     options: PeerDirectoryOptions = {},
   ) {
     this.path = join(config.storageDir, "peers.json");
-    this.request = options.fetchImpl ?? ((input, init) => fetch(input, init));
+    this.request = outboundFetch(options.fetchImpl);
     this.log = options.log ?? (() => undefined);
   }
 

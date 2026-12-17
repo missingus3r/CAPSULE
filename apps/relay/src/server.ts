@@ -19,6 +19,7 @@ import { RelayBridge, loadBridgeKey } from "./bridge.js";
 import { Denylist } from "./denylist.js";
 import { loadRelayIdentity, type RelayIdentity } from "./identity.js";
 import { MixNode, type MixPeer } from "./mix.js";
+import { outboundFetch } from "./outbound.js";
 import { PeerDirectory, type RelayAnnouncement } from "./peers.js";
 import {
   PresenceCounter,
@@ -34,6 +35,7 @@ import {
   parseBearerToken,
   parseChunkIndex,
   type CreateCapsuleInput,
+  type CreateCapsuleOutput,
 } from "./storage.js";
 import {
   MixOp,
@@ -162,8 +164,12 @@ function announcementFromBody(body: unknown): RelayAnnouncement {
 }
 
 /**
- * Wraps a logger configuration so request logs carry the method and path but
- * never the client address, port or headers.
+ * Wraps a logger configuration so request logs carry the method and the route
+ * but never the client address, port or headers.
+ *
+ * The route is the pattern, not the path. A path names the capsule, the site
+ * or the mailbox somebody asked for, and a log of those is a record of what
+ * was read and when, kept by a relay whose point is not to have one.
  */
 function blindLogger(
   logger: FastifyServerOptions["logger"],
@@ -173,9 +179,9 @@ function blindLogger(
   return {
     ...options,
     serializers: {
-      req: (request: { method?: string; url?: string }) => ({
+      req: (request: { method?: string; routeOptions?: { url?: string } }) => ({
         method: request.method,
-        url: request.url,
+        route: request.routeOptions?.url ?? "unknown",
       }),
       res: (reply: { statusCode?: number }) => ({
         statusCode: reply.statusCode,
@@ -192,6 +198,12 @@ function originMatcher(
   const allowed = new Set(origins);
   return (origin) => origin === undefined || allowed.has(origin);
 }
+
+/**
+ * Who a request through the mix network is metered as. Nobody knows who sent
+ * it, so everybody arriving that way shares one sender's allowance.
+ */
+const MIX_SENDER = "mix";
 
 export async function buildRelayServer(
   config: RelayConfig,
@@ -236,7 +248,7 @@ export async function buildRelayServer(
     ...fastifyOptions,
     ...(logger !== undefined ? { logger } : {}),
     bodyLimit: Math.max(config.maxManifestBytes * 2, 64 * 1024),
-    trustProxy: false,
+    trustProxy: config.trustProxy?.length ? config.trustProxy : false,
   };
   if (bridge) {
     // Everything addressed to the secret prefix loses it and is routed
@@ -565,6 +577,15 @@ export async function buildRelayServer(
     });
   });
 
+  // The default handler writes the path it did not find into the log.
+  app.setNotFoundHandler((request, reply) =>
+    reply.status(404).send({
+      message: `Route ${request.method}:${request.url} not found`,
+      error: "Not Found",
+      statusCode: 404,
+    }),
+  );
+
   app.get("/health", async (_request, reply) => {
     try {
       await storage.checkHealth();
@@ -791,6 +812,30 @@ ${challenge}`,
   }
 
   const persistentQuota = new SenderQuota(config.maxPersistentBytesPerSender);
+  /**
+   * Stores a capsule, metering the ones without expiry.
+   *
+   * Storage without expiry is the scarce resource, so it is metered per sender
+   * as well as globally.
+   */
+  const createMetered = async (
+    input: CreateCapsuleInput,
+    sender: string,
+  ): Promise<CreateCapsuleOutput> => {
+    if (input.expiresInSeconds !== null) return storage.create(input);
+    storage.validateCreateInput(input);
+    if (!persistentQuota.reserve(sender, input.totalCiphertextBytes)) {
+      throw insufficientStorage(
+        "This relay limits how much one sender may store without expiry",
+      );
+    }
+    try {
+      return await storage.create(input);
+    } catch (error) {
+      persistentQuota.release(sender, input.totalCiphertextBytes);
+      throw error;
+    }
+  };
 
   app.post(
     "/v1/capsules",
@@ -804,29 +849,8 @@ ${challenge}`,
     },
     async (request, reply) => {
       const input = createInputFromBody(request.body, config.defaultTtlSeconds);
-      // Storage without expiry is the scarce resource, so it is metered per
-      // sender as well as globally.
-      const meteredAddress =
-        input.expiresInSeconds === null ? (request.ip ?? "") : undefined;
-      if (meteredAddress !== undefined) {
-        storage.validateCreateInput(input);
-        if (
-          !persistentQuota.reserve(meteredAddress, input.totalCiphertextBytes)
-        ) {
-          throw insufficientStorage(
-            "This relay limits how much one sender may store without expiry",
-          );
-        }
-      }
-      try {
-        const created = await storage.create(input);
-        return reply.status(201).send(created);
-      } catch (error) {
-        if (meteredAddress !== undefined) {
-          persistentQuota.release(meteredAddress, input.totalCiphertextBytes);
-        }
-        throw error;
-      }
+      const created = await createMetered(input, request.ip ?? "");
+      return reply.status(201).send(created);
     },
   );
 
@@ -947,9 +971,7 @@ ${challenge}`,
    * makes the name resolvable anywhere, and the signature makes it safe to
    * accept a record from a relay nobody trusts.
    */
-  const siteFetch =
-    runtime.fetchImpl ??
-    ((input: string, init?: RequestInit) => fetch(input, init));
+  const siteFetch = outboundFetch(runtime.fetchImpl);
   const syncSites = async (): Promise<number> => {
     if (!config.sitesEnabled || config.siteGossipLimit === 0) return 0;
     let stored = 0;
@@ -1067,8 +1089,9 @@ ${challenge}`,
           const body: unknown = JSON.parse(
             Buffer.from(request.data ?? new Uint8Array()).toString("utf8"),
           );
-          const created = await storage.create(
+          const created = await createMetered(
             createInputFromBody(body, config.defaultTtlSeconds),
+            MIX_SENDER,
           );
           return { ok: true, data: asJson(created) };
         }
@@ -1209,6 +1232,7 @@ ${challenge}`,
       },
     );
 
+    await mix.initialize();
     mix.start();
     app.decorate("capsuleMix", mix);
   }
@@ -1225,7 +1249,7 @@ ${challenge}`,
     for (const timer of bootstrapTimers) clearTimeout(timer);
     bootstrapTimers.clear();
     peers.close();
-    mix.stop();
+    await mix.stop();
     denylist.stop();
     await cleanupInFlight;
     await peerSyncInFlight;

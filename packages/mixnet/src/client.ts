@@ -1,4 +1,9 @@
-import { asArrayBuffer, fromBase64Url, randomBytes } from "@capsule/protocol";
+import {
+  asArrayBuffer,
+  fromBase64Url,
+  randomBytes,
+  randomIndex,
+} from "@capsule/protocol";
 import type {
   RelayCreateRequest,
   RelayCreateResponse,
@@ -120,7 +125,7 @@ export class MixClient {
   private delay(): number {
     const mean = this.options.meanDelayMs;
     if (mean <= 0) return 0;
-    return Math.round(-mean * Math.log(1 - Math.random()));
+    return Math.round(-mean * Math.log(1 - randomIndex(2 ** 32) / 2 ** 32));
   }
 
   /**
@@ -135,7 +140,7 @@ export class MixClient {
     const pool = [...this.options.nodes];
 
     for (let index = pool.length - 1; index > 0; index -= 1) {
-      const swap = Math.floor(Math.random() * (index + 1));
+      const swap = randomIndex(index + 1);
       const current = pool[index] as MixDirectoryNode;
       pool[index] = pool[swap] as MixDirectoryNode;
       pool[swap] = current;
@@ -155,6 +160,24 @@ export class MixClient {
       });
     }
     return chosen;
+  }
+
+  /**
+   * Keeps the relay holding the mailbox from also being the way in.
+   *
+   * It already sees this client's address every time the mailbox is polled.
+   * Handing it the request as well would show one relay both halves.
+   */
+  private entryFirst(path: MixHop[], destination: MixDirectoryNode): MixHop[] {
+    const provider = hex(this.options.provider.nodeId);
+    const entry = path[0];
+    if (!entry || hex(entry.id) !== provider) return path;
+    const [other] = this.intermediates([destination, this.options.provider]);
+    if (!other) return path;
+    const rest = path.filter(
+      (hop) => hex(hop.id) !== hex(other.id) && hex(hop.id) !== provider,
+    );
+    return [other, entry, ...rest].slice(0, path.length);
   }
 
   private nodeByHop(hop: MixHop): MixDirectoryNode | undefined {
@@ -183,7 +206,10 @@ export class MixClient {
     },
     signal?: AbortSignal,
   ): Promise<MixSendResult> {
-    const forwardIntermediates = this.intermediates([destination]);
+    const forwardIntermediates = this.entryFirst(
+      this.intermediates([destination]),
+      destination,
+    );
     const forwardPath: MixHop[] = [
       ...forwardIntermediates,
       {

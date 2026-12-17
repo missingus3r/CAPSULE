@@ -8,7 +8,11 @@
  * relay is only ever a candidate the client may choose to use.
  */
 
-import { newRelayChallenge, verifyRelayIdentity } from "@capsule/protocol";
+import {
+  newRelayChallenge,
+  randomIndex,
+  verifyRelayIdentity,
+} from "@capsule/protocol";
 import {
   RELAY_API_VERSION,
   canonicalRelayUrl,
@@ -414,7 +418,7 @@ export function selectRelays(
   });
 
   for (let index = eligible.length - 1; index > 0; index -= 1) {
-    const swap = Math.floor(Math.random() * (index + 1));
+    const swap = randomIndex(index + 1);
     const current = eligible[index] as RelayInfo;
     eligible[index] = eligible[swap] as RelayInfo;
     eligible[swap] = current;

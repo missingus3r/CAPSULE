@@ -394,7 +394,11 @@ program
   )
   .option(
     "--pad",
-    "pad the capsule to a size class so the relay cannot read its exact size",
+    "pad the capsule to a size class so the relay cannot read its exact size (the default)",
+  )
+  .option(
+    "--no-pad",
+    "upload only the bytes of the file, letting the relay read its exact size",
   )
   .option("--scrub", "remove embedded metadata from the file before encrypting")
   .option(
@@ -461,7 +465,7 @@ program
 
       const anonymity: CapsuleAnonymityOptions = {
         padding:
-          commandOptions.anonymous === true || commandOptions.pad === true,
+          commandOptions.anonymous === true || commandOptions.pad !== false,
         scrubMetadata:
           commandOptions.anonymous === true || commandOptions.scrub === true,
         hideFilename:

@@ -718,7 +718,7 @@ export default function App() {
               hideFilename: true,
               jitterMs: 600,
             }
-          : {},
+          : { padding: true },
         onProgress: (progress: unknown) =>
           setSendProgress(Math.max(0.02, normalizeProgress(progress))),
       });

@@ -6,8 +6,56 @@ what stopped being true. The format follows
 
 ## [Unreleased]
 
+### Security
+
+From a review of the whole system. Anybody running a relay should update.
+
+- **A relay could be made to read its operator's network.** Addresses chosen by
+  other people were checked before being dialled, and then a redirect from that
+  address was followed without being checked. A site record was enough to have a
+  relay fetch an internal page and hand it back. No request a relay makes
+  follows a redirect any more.
+- **Space without expiry could be taken without uploading anything.** It is
+  reserved when a capsule is created, and a reservation never finished was kept
+  for good; asking through the mix network skipped the per-sender limit; and
+  requests arriving together were each promised the same last bytes. A
+  reservation is now dropped an hour after its last chunk
+  (`CAPSULE_UNFINISHED_TTL_MS`), everybody arriving through the mix shares one
+  sender's allowance, and the space is taken in the same step that checks it.
+- **Mailboxes nobody read could fill a relay's memory.** There was no total, and
+  expired messages were only removed when somebody polled. There is now a total
+  (`CAPSULE_MIX_MAX_MAILBOX_MESSAGES`, 1,024 of 64 KiB), the oldest message
+  makes room for a new one, and expired ones go by the clock.
+- **A relay could fill the disk of the machine it runs on.** It now stops taking
+  bytes when less than `CAPSULE_MIN_FREE_BYTES` (512 MB) is free.
+- **A recorded mix packet worked again after a restart.** The record of packets
+  already seen was only in memory. It is now kept in `mix-seen.log`, with times
+  rounded so the file does not say when each packet went by.
+
+### Changed
+
+- **Sizes are padded by default.** A relay saw the exact size of every file
+  unless its sender asked for padding, which also told apart those who asked.
+  Uploads now go out at a size class; `--no-pad` in the CLI and
+  `padding: false` in the SDK turn it off. A file that only fits a relay's limit
+  without padding is sent without it, and the report says so.
+- **The request log names the route, not the path.** A path names the capsule,
+  the site or the mailbox somebody asked for.
+- **A relay behind a reverse proxy can tell its senders apart.** Without
+  `CAPSULE_TRUST_PROXY` everybody arrives from the proxy's address and shares
+  one rate limit and one quota.
+- **The number of hops reported is the real one.** The way back leaves out both
+  the destination and the mailbox, so it is shorter than the way there in a
+  small network; the figure shown was the longer of the two.
+
 ### Fixed
 
+- **The relay holding a mailbox could also be the way in**, and so see the same
+  address ask and receive. It is now never the entry when there is another.
+- **Accents and emoji changed the length of an encrypted manifest**, because the
+  padding counted letters instead of bytes.
+- Paths, delays and the choice of relays are drawn from the system's
+  cryptographic generator instead of `Math.random`.
 - **A relay kept answering for names with no site behind them.** A record
   outlives the capsule it points at, so once a site expired or was deleted its
   name still resolved, to nothing, and was still handed to every peer that

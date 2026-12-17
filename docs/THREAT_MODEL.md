@@ -367,7 +367,12 @@ Controls in place:
   almost every relay refused.
 - `CAPSULE_MAX_PERSISTENT_BYTES` bounds how much storage without expiry can
   occupy; the relay answers `507 insufficient_storage` at the cap.
-- Periodic cleanup never touches a capsule without expiry.
+- Periodic cleanup never touches a finished capsule without expiry. One whose
+  upload stopped is dropped an hour after its last chunk, because space is
+  reserved from the first request and would otherwise be held for free.
+- Nobody knows who sent a request that came through the mix network, so all of
+  them share one sender's allowance. Somebody can use it up for everyone else
+  who asks that way; they cannot use up more than that.
 - The interface says so explicitly before the capsule is created, and the relay
   publishes it in `/v1/config` so the client does not discover it by failing.
 
@@ -513,6 +518,10 @@ Listed because they are still there, not because they are acceptable forever.
   resolving elsewhere. Closing it requires a custom connector; until then, an
   operator hosting sensitive internal services should isolate the relay on the
   network.
+- **A packet older than the replay window.** Each mix key is permanent, and a
+  relay remembers the packets it has seen for an hour by default. One recorded
+  and sent again after that is processed again. Closing it needs keys that
+  expire, which would also keep a stolen key from opening old traffic.
 - **PDF `/Info`.** XMP packets are blanked without moving a byte, but the
   `/Info` dictionary can live inside a compressed object stream and is not
   touched. The interface says so explicitly rather than calling the file clean.
@@ -574,7 +583,7 @@ provider still sees that there is a connection.
   changed bit randomises all 64 KiB and the destination rejects it. Verified in
   the tests.
 - **A repeated packet is discarded.** Each hop stores a tag derived from the
-  shared secret for a window. Without it, resending a packet and watching which
+  shared secret for a window, across restarts. Without it, resending a packet and watching which
   one comes out twice links the two ends.
 - **A node does not reveal why it dropped something.** Every response is `202`.
 - **There is no exit node.** The destination is the relay storing the capsule,

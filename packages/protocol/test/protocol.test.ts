@@ -223,6 +223,9 @@ describe("manifest padding", () => {
       ["x.txt", undefined],
       ["Ana Pereira - passport scan 2019.jpg", undefined],
       ["y.bin", "a".repeat(300)],
+      // Counted in bytes, not letters: these take two to four bytes each.
+      ["señalización.pdf", undefined],
+      ["документы.pdf", "🙂🙂🙂"],
     ] as Array<[string, string | undefined]>) {
       const secrets = createCapsuleSecrets();
       const ciphertext = await encryptMetadata(base(filename, note), secrets);

@@ -13,6 +13,7 @@ import {
   fromBase64Url,
   ownerLocations,
   paddedLengthFor,
+  randomIndex,
   shardCombinations,
   shardLengthFor,
   shareLocations,
@@ -64,10 +65,16 @@ export interface TransferProgress {
 
 /**
  * Client-side anonymisation. Every option costs something — bandwidth, time or
- * convenience — so each one is opt-in and named after what it actually hides.
+ * convenience — so each one is named after what it actually hides, and all but
+ * padding are opt-in.
  */
 export interface CapsuleAnonymityOptions {
-  /** Pads the capsule to a size class so the relay cannot read the exact size. */
+  /**
+   * Pads the capsule to a size class so the relay cannot read the exact size.
+   *
+   * On unless it is `false`: a size hidden only by those who asked for it is
+   * itself a way of telling them apart.
+   */
   padding?: boolean;
   /** Strips embedded metadata from the file before encrypting it. */
   scrubMetadata?: boolean;
@@ -250,7 +257,7 @@ function asArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 
 async function jitter(maximumMs: number | undefined): Promise<void> {
   if (!maximumMs || maximumMs <= 0) return;
-  const wait = Math.floor(Math.random() * maximumMs);
+  const wait = randomIndex(Math.ceil(maximumMs));
   if (wait === 0) return;
   await new Promise((resolve) => setTimeout(resolve, wait));
 }
@@ -355,7 +362,7 @@ export async function uploadCapsule(
   if (!options.filename.trim()) throw new Error("A filename is required");
 
   const replication = options.replication ?? { mode: "mirror" };
-  const anonymity = { ...(options.anonymity ?? {}) };
+  const anonymity = { padding: true, ...(options.anonymity ?? {}) };
   if (replication.mode === "shards") {
     // Erasure coding needs every chunk to be the same size, which is exactly
     // what size-class padding produces.
@@ -455,9 +462,22 @@ export async function uploadCapsule(
     );
   }
 
-  const paddedLength = anonymity.padding
+  let paddedLength = anonymity.padding
     ? paddedLengthFor(payload.size, chunkSize)
     : undefined;
+  if (paddedLength !== undefined && replication.mode !== "shards") {
+    // A size class can end past what the relay takes. The largest padded
+    // capsule it does take stands in for the class, and a file that only fits
+    // bare goes bare: refusing it would be worse, and the report says so.
+    const largest =
+      Math.min(
+        Math.floor(limits.maxCapsuleBytes / (chunkSize + 16)),
+        limits.maxChunkCount,
+      ) * chunkSize;
+    if (paddedLength > largest) {
+      paddedLength = largest >= payload.size ? largest : undefined;
+    }
+  }
   const storedLength = paddedLength ?? payload.size;
   const chunkCount = Math.ceil(storedLength / chunkSize);
   if (chunkCount > limits.maxChunkCount) {

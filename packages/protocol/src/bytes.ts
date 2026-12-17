@@ -30,6 +30,25 @@ export function randomBytes(byteLength: number): Uint8Array {
   return bytes;
 }
 
+/**
+ * A whole number below `limit`, from the system's cryptographic generator.
+ *
+ * `Math.random` can be worked out from a handful of its outputs. Paths, delays
+ * and the choice of relay are what keep two ends of a conversation apart, so
+ * they cannot come from something an observer is able to continue.
+ */
+export function randomIndex(limit: number): number {
+  const range = 2 ** 32;
+  // Values past the last whole multiple are drawn again: a plain remainder
+  // would favour the first few.
+  const ceiling = range - (range % limit);
+  const draw = new Uint32Array(1);
+  do {
+    getCrypto().getRandomValues(draw);
+  } while ((draw[0] as number) >= ceiling);
+  return (draw[0] as number) % limit;
+}
+
 export function toBase64Url(bytes: Uint8Array): string {
   if (typeof Buffer !== "undefined") {
     return Buffer.from(bytes).toString("base64url");

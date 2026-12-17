@@ -5,6 +5,7 @@ import type {
   CapsuleSiteRecord,
 } from "@capsule/protocol";
 import type { RelayConfig } from "./config.js";
+import { outboundFetch } from "./outbound.js";
 import { isFetchableRelayOrigin } from "./peers.js";
 import type { CapsuleStorage } from "./storage.js";
 
@@ -54,8 +55,8 @@ import type { CapsuleStorage } from "./storage.js";
  * string its publisher chose, so this is the one place where a relay makes
  * requests to an address an untrusted party picked — the same shape as the
  * peer directory, and guarded the same way: `isFetchableRelayOrigin` before
- * every request, every response body capped, and nothing believed until the
- * bytes are counted.
+ * every request, no redirect followed, every response body capped, and nothing
+ * believed until the bytes are counted.
  */
 
 export interface SiteReplicatorOptions {
@@ -155,8 +156,7 @@ export class SiteReplicator {
   >();
 
   constructor(private readonly options: SiteReplicatorOptions) {
-    this.request =
-      options.fetchImpl ?? ((input, init) => fetch(input, init as RequestInit));
+    this.request = outboundFetch(options.fetchImpl);
     this.now = options.now ?? (() => Date.now());
   }
 

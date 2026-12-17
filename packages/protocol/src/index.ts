@@ -284,14 +284,15 @@ const MANIFEST_FILLER_FIELD = "p";
  * not a choice.
  */
 function padManifest(metadata: CapsuleMetadata): string {
-  const withEmptyFiller = JSON.stringify({
-    ...metadata,
-    [MANIFEST_FILLER_FIELD]: "",
-  });
+  // Measured in bytes, because bytes are what the relay sees: a letter with an
+  // accent takes two and an emoji four.
+  const emptyLength = new TextEncoder().encode(
+    JSON.stringify({ ...metadata, [MANIFEST_FILLER_FIELD]: "" }),
+  ).byteLength;
   const target =
-    MANIFEST_CLASSES.find((size) => size >= withEmptyFiller.length) ??
-    Math.ceil(withEmptyFiller.length / 1024) * 1024;
-  const filler = "-".repeat(Math.max(0, target - withEmptyFiller.length));
+    MANIFEST_CLASSES.find((size) => size >= emptyLength) ??
+    Math.ceil(emptyLength / 1024) * 1024;
+  const filler = "-".repeat(Math.max(0, target - emptyLength));
   return JSON.stringify({ ...metadata, [MANIFEST_FILLER_FIELD]: filler });
 }
 

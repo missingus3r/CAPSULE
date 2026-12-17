@@ -156,12 +156,26 @@ location /relay/ {
     proxy_http_version 1.1;
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-Proto $scheme;
+    # Replaces whatever the client sent, so nobody can claim another address.
+    proxy_set_header X-Forwarded-For $remote_addr;
+    # An address next to a capsule and a time is a record of who read what.
+    access_log off;
+    error_log /var/log/nginx/error.log crit;
     client_max_body_size 64m;
     proxy_read_timeout 300s;
     proxy_send_timeout 300s;
     proxy_request_buffering off;
 }
 ```
+
+```bash
+CAPSULE_TRUST_PROXY=127.0.0.1    # the proxy's address, never "everybody"
+```
+
+Without `CAPSULE_TRUST_PROXY` the relay sees every request arrive from the
+proxy, so all its users share one rate limit and one quota. With it, the relay
+believes the address the proxy passes on, and only from that proxy. The address
+is hashed for counting and never logged.
 
 The path is then the relay's address everywhere one is written: seeds
 (`https://host.example.org/relay#<relayId>`), `CAPSULE_PEERS`, `--relay`,
@@ -227,7 +241,8 @@ While it is on:
 
 - the relay accepts `expiresInSeconds: null` and publishes that in
   `/v1/config`, so clients offer the option instead of trying and failing;
-- periodic cleanup never touches those capsules;
+- periodic cleanup never touches those capsules once they are complete; one
+  whose upload stopped is dropped after `CAPSULE_UNFINISHED_TTL_MS` (an hour);
 - at the cap, the relay answers `507 insufficient_storage` to new capsules
   without expiry, without affecting the ones that have a TTL;
 - the only way to remove them is the sender's owner capability, or you deleting
@@ -309,7 +324,8 @@ CAPSULE_IP_BLIND=true    # the default
 ```
 
 With this the relay writes no addresses to its logs and rate limiting uses a
-hash with a rotating salt instead of the IP. It reduces what you **retain**,
+hash with a rotating salt instead of the IP. Whatever this is set to, the log
+names the kind of request and never which capsule, site or mailbox. It reduces what you **retain**,
 not what you observe: the operating system and the proxy still see the
 connection.
 
@@ -331,6 +347,8 @@ CAPSULE_MAX_CHUNK_COUNT=10000
 CAPSULE_MAX_TTL_SECONDS=604800
 CAPSULE_RATE_LIMIT_MAX=300
 CAPSULE_CREATE_RATE_LIMIT_MAX=30
+CAPSULE_MIN_FREE_BYTES=536870912          # disk left alone for the host
+CAPSULE_MIX_MAX_MAILBOX_MESSAGES=1024     # 64 KiB of memory each
 ```
 
 For capsules you cannot moderate by content: you cannot see it. What you can
@@ -546,6 +564,7 @@ only network there is.
 - [ ] `identity.json` backed up and mode `0600`.
 - [ ] Data volume with monitored free space.
 - [ ] `CAPSULE_IP_BLIND=true` and a reverse proxy that does not log IPs.
+- [ ] Behind a proxy, `CAPSULE_TRUST_PROXY` with that proxy's address.
 - [ ] Size and TTL limits that match your disk.
 - [ ] Capsules without expiry: the 1 GiB default is a decision even when you
       leave it alone. Raise it, lower it, or turn it off, but know which.

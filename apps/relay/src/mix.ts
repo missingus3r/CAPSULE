@@ -1,4 +1,6 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
+import { appendFile, readFile, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import {
   MixCommand,
   NODE_ID_BYTES,
@@ -14,8 +16,9 @@ import {
   type MixRequest,
   type MixResponse,
 } from "@capsule/mixnet";
-import type { RelayConfig } from "./config.js";
+import { DEFAULTS, type RelayConfig } from "./config.js";
 import type { RelayIdentity } from "./identity.js";
+import { outboundFetch } from "./outbound.js";
 
 /**
  * The relay acting as a node in the mix network.
@@ -70,6 +73,16 @@ interface MailboxEntry {
 
 const TAG_HEX_LENGTH = 32;
 
+/** How often expired mailboxes and packet tags are swept, at most. */
+const SWEEP_INTERVAL_MS = 60_000;
+/** How long a tag may wait in memory before it is on disk. */
+const TAG_FLUSH_MS = 250;
+/**
+ * Tags are written with an expiry rounded up to this, so the file says which
+ * packets not to repeat and not when each of them went by.
+ */
+const TAG_EXPIRY_ROUNDING_MS = 60 * 60_000;
+
 function hex(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString("hex");
 }
@@ -84,6 +97,12 @@ export class MixNode {
   private readonly seen = new Map<string, number>();
   private readonly mailboxes = new Map<string, MailboxEntry[]>();
   private readonly timers = new Set<NodeJS.Timeout>();
+  private readonly tagsPath: string;
+  private pendingTags: string[] = [];
+  private tagTimer: NodeJS.Timeout | undefined;
+  private tagWrite: Promise<void> = Promise.resolve();
+  private sweepTimer: NodeJS.Timeout | undefined;
+  private messages = 0;
   private coverTimer: NodeJS.Timeout | undefined;
   private queued = 0;
   private forwarded = 0;
@@ -95,7 +114,66 @@ export class MixNode {
     this.nodeId = nodeIdFor(
       new Uint8Array(Buffer.from(options.identity.mixPublicKey, "base64url")),
     );
-    this.request = options.fetchImpl ?? ((input, init) => fetch(input, init));
+    this.request = outboundFetch(options.fetchImpl);
+    this.tagsPath = join(options.config.storageDir, "mix-seen.log");
+  }
+
+  /**
+   * Remembers across a restart which packets already went through.
+   *
+   * Whoever recorded a packet on the wire only has to wait for the relay to
+   * restart to send it again and watch where the copy comes out. A tag on disk
+   * says nothing without the packet it came from.
+   */
+  async initialize(): Promise<void> {
+    let stored = "";
+    try {
+      stored = await readFile(this.tagsPath, "utf8");
+    } catch {
+      // The first run, or a file that cannot be read: start empty.
+    }
+    const now = Date.now();
+    for (const line of stored.split("\n")) {
+      const [, tag, expiry] = /^([0-9a-f]+) ([0-9]+)$/u.exec(line) ?? [];
+      if (tag && Number(expiry) > now) this.seen.set(tag, Number(expiry));
+    }
+    await this.rewriteTags();
+  }
+
+  private static tagLine(tag: string, expiry: number): string {
+    const rounded =
+      Math.ceil(expiry / TAG_EXPIRY_ROUNDING_MS) * TAG_EXPIRY_ROUNDING_MS;
+    return `${tag} ${rounded}\n`;
+  }
+
+  private rewriteTags(): Promise<void> {
+    this.pendingTags = [];
+    const lines = [...this.seen].map(([tag, at]) => MixNode.tagLine(tag, at));
+    return this.writeTags(async () => {
+      const temporary = `${this.tagsPath}.tmp`;
+      await writeFile(temporary, lines.join(""), { mode: 0o600 });
+      await rename(temporary, this.tagsPath);
+    });
+  }
+
+  private flushTags(): Promise<void> {
+    if (this.tagTimer) clearTimeout(this.tagTimer);
+    this.tagTimer = undefined;
+    const lines = this.pendingTags.splice(0);
+    if (lines.length === 0) return this.tagWrite;
+    return this.writeTags(() =>
+      appendFile(this.tagsPath, lines.join(""), { mode: 0o600 }),
+    );
+  }
+
+  /** One write at a time, so an append cannot land in a file being replaced. */
+  private writeTags(write: () => Promise<void>): Promise<void> {
+    this.tagWrite = this.tagWrite.then(write).catch((error: unknown) =>
+      this.options.log?.("Could not write the mix replay record", {
+        err: String(error),
+      }),
+    );
+    return this.tagWrite;
   }
 
   get stats(): Record<string, number> {
@@ -128,12 +206,14 @@ export class MixNode {
     }
 
     const tag = hex(processed.tag);
-    this.prune();
     if (this.seen.has(tag)) {
       this.dropped += 1;
       return "rejected";
     }
-    this.seen.set(tag, Date.now() + this.options.config.mixReplayWindowMs);
+    const expiry = Date.now() + this.options.config.mixReplayWindowMs;
+    this.seen.set(tag, expiry);
+    this.pendingTags.push(MixNode.tagLine(tag, expiry));
+    this.tagTimer ??= setTimeout(() => void this.flushTags(), TAG_FLUSH_MS);
 
     // The sender's delay is honoured up to the node's own ceiling, so one
     // sender cannot pin a node's queue open for an arbitrary time.
@@ -245,9 +325,42 @@ export class MixNode {
   private deposit(token: Uint8Array, body: Uint8Array): void {
     const key = hex(token);
     const entries = this.mailboxes.get(key) ?? [];
-    if (entries.length >= this.options.config.mixMailboxDepth) entries.shift();
-    entries.push({ body, storedAt: Date.now() });
+    if (entries.length >= this.options.config.mixMailboxDepth) {
+      entries.shift();
+      this.messages -= 1;
+    }
+    const limit =
+      this.options.config.mixMaxMailboxMessages ??
+      DEFAULTS.mixMaxMailboxMessages;
+    if (this.messages >= limit) this.evictOldest();
+    // Copied, because the body is a view into the packet it arrived in and
+    // would keep all of it alive.
+    entries.push({ body: body.slice(), storedAt: Date.now() });
+    this.messages += 1;
     this.mailboxes.set(key, entries);
+  }
+
+  /**
+   * Makes room by dropping the message that has waited longest to be read.
+   *
+   * Turning new ones away instead would let one burst of packets addressed to
+   * nobody close every mailbox here until they expired.
+   */
+  private evictOldest(): void {
+    let oldestKey: string | undefined;
+    let oldestAt = Infinity;
+    for (const [key, entries] of this.mailboxes) {
+      const at = entries[0]?.storedAt ?? Infinity;
+      if (at >= oldestAt) continue;
+      oldestKey = key;
+      oldestAt = at;
+    }
+    const entries = oldestKey ? this.mailboxes.get(oldestKey) : undefined;
+    if (!oldestKey || !entries) return;
+    entries.shift();
+    this.messages -= 1;
+    this.dropped += 1;
+    if (entries.length === 0) this.mailboxes.delete(oldestKey);
   }
 
   /** Empties a mailbox. A body is handed over once and then forgotten. */
@@ -256,24 +369,25 @@ export class MixNode {
     this.pruneMailboxes();
     const entries = this.mailboxes.get(token) ?? [];
     this.mailboxes.delete(token);
+    this.messages -= entries.length;
     return entries.map((entry) => entry.body);
   }
 
-  private prune(): void {
+  private pruneTags(): void {
     const now = Date.now();
-    if (this.seen.size < this.options.config.mixMaxQueued * 8) {
-      // Cheap path: only sweep when the table has grown enough to matter.
-      if (this.seen.size < 1024) return;
-    }
+    const before = this.seen.size;
     for (const [tag, expiry] of this.seen) {
       if (expiry <= now) this.seen.delete(tag);
     }
+    // The file only grows until it is written again without what expired.
+    if (this.seen.size < before) void this.rewriteTags();
   }
 
   private pruneMailboxes(): void {
     const cutoff = Date.now() - this.options.config.mixMailboxTtlMs;
     for (const [key, entries] of this.mailboxes) {
       const kept = entries.filter((entry) => entry.storedAt > cutoff);
+      this.messages -= entries.length - kept.length;
       if (kept.length === 0) this.mailboxes.delete(key);
       else this.mailboxes.set(key, kept);
     }
@@ -295,7 +409,7 @@ export class MixNode {
       peers.length + 1,
     );
     for (let index = 0; index < length - 1; index += 1) {
-      const peer = peers[Math.floor(Math.random() * peers.length)] as MixPeer;
+      const peer = peers[randomInt(peers.length)] as MixPeer;
       if (chosen.has(hex(peer.nodeId))) continue;
       chosen.add(hex(peer.nodeId));
       hops.push({
@@ -328,11 +442,19 @@ export class MixNode {
     if (mean <= 0) return 0;
     return Math.min(
       this.options.config.mixMaxDelayMs,
-      Math.round(-mean * Math.log(1 - Math.random())),
+      Math.round(-mean * Math.log(1 - randomInt(2 ** 47) / 2 ** 47)),
     );
   }
 
   start(): void {
+    this.sweepTimer = setInterval(
+      () => {
+        this.pruneMailboxes();
+        this.pruneTags();
+      },
+      Math.min(SWEEP_INTERVAL_MS, this.options.config.mixMailboxTtlMs),
+    );
+    this.sweepTimer.unref();
     if (this.options.config.mixCoverIntervalMs <= 0) return;
     this.coverTimer = setInterval(() => {
       void this.sendLoop().catch(() => undefined);
@@ -340,11 +462,13 @@ export class MixNode {
     this.coverTimer.unref();
   }
 
-  stop(): void {
+  async stop(): Promise<void> {
     if (this.coverTimer) clearInterval(this.coverTimer);
+    if (this.sweepTimer) clearInterval(this.sweepTimer);
     for (const timer of this.timers) clearTimeout(timer);
     this.timers.clear();
     this.queued = 0;
+    await this.flushTags();
   }
 }
 

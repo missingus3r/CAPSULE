@@ -17,6 +17,7 @@ import {
 
 const execFileAsync = promisify(execFile);
 const plaintextChunkBytes = 1024 * 1024;
+const maxCapsuleBytes = 20 * 1024 * 1024;
 
 let app: FastifyInstance | undefined;
 let storageDirectory = "";
@@ -28,7 +29,7 @@ function config(): RelayConfig {
     port: 0,
     storageDir: storageDirectory,
     corsOrigins: "*",
-    maxCapsuleBytes: 20 * 1024 * 1024,
+    maxCapsuleBytes,
     maxChunkBytes: plaintextChunkBytes + 16,
     maxManifestBytes: 256 * 1024,
     maxChunkCount: 100,
@@ -168,6 +169,41 @@ describe("CAPSULE end-to-end", () => {
         ),
       ).rejects.toMatchObject({ status: 404, code: "capsule_not_found" });
     }
+  }, 60_000);
+
+  it("hides the exact size without being asked to", async () => {
+    const stored = new Set<number | undefined>();
+    for (const size of [12_345, 40_000]) {
+      const { capability } = await uploadCapsule({
+        data: new Blob([deterministicBytes(size)]),
+        filename: "informe.pdf",
+        ttlSeconds: 60,
+        relayUrl,
+        appUrl: "http://localhost:5173/",
+      });
+      const status = await new CapsuleRelayClient(relayUrl).status(
+        capability.capsuleId,
+        capability.readToken,
+      );
+      stored.add(status.totalCiphertextBytes);
+    }
+    expect(stored.size).toBe(1);
+  });
+
+  it("still takes a file whose size class is over the relay's limit", async () => {
+    // Rounds up past the limit, and fits without rounding.
+    const original = deterministicBytes(maxCapsuleBytes - 64 * 1024);
+    const uploaded = await uploadCapsule({
+      data: new Blob([original]),
+      filename: "grande.bin",
+      ttlSeconds: 60,
+      relayUrl,
+      appUrl: "http://localhost:5173/",
+    });
+    const received = await downloadCapsule({ capability: uploaded.capability });
+    expect(sha256(new Uint8Array(await received.blob.arrayBuffer()))).toBe(
+      sha256(original),
+    );
   }, 60_000);
 
   it("fails closed when stored ciphertext is modified", async () => {

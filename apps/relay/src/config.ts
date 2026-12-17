@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { join, resolve } from "node:path";
 import { canonicalRelayUrl } from "@capsule/protocol";
 
@@ -98,9 +99,26 @@ export interface RelayConfig {
    * working. What bounds the mix is `mixMaxQueued`, not this.
    */
   mixRateLimitMax: number;
+  /**
+   * Messages held across every mailbox before the oldest makes room. Each is
+   * 64 KiB of memory, and anybody can leave one for nobody to collect.
+   */
+  mixMaxMailboxMessages?: number;
+  /**
+   * Addresses of the reverse proxies whose `X-Forwarded-For` is believed.
+   *
+   * Empty by default: a relay that trusts everybody lets any client name its
+   * own address, and one behind a proxy that trusts nobody sees a single
+   * sender and shares one limit between all of them.
+   */
+  trustProxy?: string[];
+  /** How long space without expiry stays reserved with no chunk arriving. */
+  unfinishedTtlMs?: number;
+  /** Free disk this relay leaves alone, because the host needs some too. */
+  minFreeBytes?: number;
 }
 
-const DEFAULTS = {
+export const DEFAULTS = {
   host: "127.0.0.1",
   port: 8787,
   storageDir: "./data",
@@ -139,6 +157,9 @@ const DEFAULTS = {
   mixCoverIntervalMs: 30_000,
   mixPathLength: 3,
   mixRateLimitMax: 12_000,
+  mixMaxMailboxMessages: 1_024,
+  unfinishedTtlMs: 60 * 60_000,
+  minFreeBytes: 512 * 1024 * 1024,
 } as const;
 
 function integerFromEnvironment(
@@ -207,6 +228,30 @@ function peersFromEnvironment(environment: NodeJS.ProcessEnv): string[] {
     if (!peers.includes(peer)) peers.push(peer);
   }
   return peers;
+}
+
+function trustProxyFromEnvironment(environment: NodeJS.ProcessEnv): string[] {
+  const proxies = (environment.CAPSULE_TRUST_PROXY ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  for (const proxy of proxies) {
+    const [address = "", prefix, ...rest] = proxy.split("/");
+    const bits = isIP(address) === 6 ? 128 : 32;
+    if (
+      isIP(address) === 0 ||
+      rest.length > 0 ||
+      (prefix !== undefined &&
+        (!/^[0-9]{1,3}$/u.test(prefix) ||
+          Number(prefix) < 1 ||
+          Number(prefix) > bits))
+    ) {
+      throw new Error(
+        `CAPSULE_TRUST_PROXY must list the addresses of your reverse proxies, not ${proxy}`,
+      );
+    }
+  }
+  return proxies;
 }
 
 function corsOriginsFromEnvironment(
@@ -502,6 +547,23 @@ export function loadRelayConfig(
       environment,
       "CAPSULE_MIX_RATE_LIMIT_MAX",
       DEFAULTS.mixRateLimitMax,
+    ),
+    mixMaxMailboxMessages: integerFromEnvironment(
+      environment,
+      "CAPSULE_MIX_MAX_MAILBOX_MESSAGES",
+      DEFAULTS.mixMaxMailboxMessages,
+    ),
+    trustProxy: trustProxyFromEnvironment(environment),
+    unfinishedTtlMs: integerFromEnvironment(
+      environment,
+      "CAPSULE_UNFINISHED_TTL_MS",
+      DEFAULTS.unfinishedTtlMs,
+    ),
+    minFreeBytes: integerFromEnvironment(
+      environment,
+      "CAPSULE_MIN_FREE_BYTES",
+      DEFAULTS.minFreeBytes,
+      { minimum: 0 },
     ),
   };
 }
