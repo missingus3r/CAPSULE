@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
 import { join, resolve } from "node:path";
 import { canonicalRelayUrl } from "@capsule/protocol";
+import { parseSecurityContacts } from "./security-txt.js";
 
 export interface RelayConfig {
   host: string;
@@ -127,6 +128,10 @@ export interface RelayConfig {
   unfinishedTtlMs?: number;
   /** Free disk this relay leaves alone, because the host needs some too. */
   minFreeBytes?: number;
+  /** Who `security.txt` says to write to. The project, if nobody is named. */
+  securityContact?: string[];
+  /** Port for the operator's metrics, on this machine only. Zero is off. */
+  metricsPort?: number;
 }
 
 export const DEFAULTS = {
@@ -172,6 +177,7 @@ export const DEFAULTS = {
   mixMaxMailboxMessages: 1_024,
   unfinishedTtlMs: 60 * 60_000,
   minFreeBytes: 512 * 1024 * 1024,
+  metricsPort: 0,
 } as const;
 
 function integerFromEnvironment(
@@ -584,6 +590,15 @@ export function loadRelayConfig(
       "CAPSULE_MIN_FREE_BYTES",
       DEFAULTS.minFreeBytes,
       { minimum: 0 },
+    ),
+    securityContact: parseSecurityContacts(
+      environment.CAPSULE_SECURITY_CONTACT,
+    ),
+    metricsPort: integerFromEnvironment(
+      environment,
+      "CAPSULE_METRICS_PORT",
+      DEFAULTS.metricsPort,
+      { minimum: 0, maximum: 65_535 },
     ),
   };
 }

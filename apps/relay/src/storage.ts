@@ -288,10 +288,14 @@ export class CapsuleStorage {
   private async assertDiskSpace(): Promise<void> {
     const floor = this.config.minFreeBytes ?? DEFAULTS.minFreeBytes;
     if (floor <= 0) return;
-    const { bavail, bsize } = await statfs(this.rootDirectory);
-    if (bavail * bsize < floor) {
+    if ((await this.freeDiskBytes()) < floor) {
       throw insufficientStorage("This relay is out of space for now");
     }
+  }
+
+  async freeDiskBytes(): Promise<number> {
+    const { bavail, bsize } = await statfs(this.rootDirectory);
+    return bavail * bsize;
   }
 
   async checkHealth(): Promise<void> {

@@ -18,6 +18,7 @@ import {
 import { RelayBridge, loadBridgeKey } from "./bridge.js";
 import { Denylist } from "./denylist.js";
 import { loadRelayIdentity, type RelayIdentity } from "./identity.js";
+import { RelayMetrics } from "./metrics.js";
 import { MixKeyring } from "./mix-keys.js";
 import { MixNode, type MixPeer } from "./mix.js";
 import { outboundFetch } from "./outbound.js";
@@ -29,6 +30,7 @@ import {
 } from "./presence.js";
 import { realtimePage } from "./realtime-page.js";
 import { SenderQuota } from "./quota.js";
+import { securityTxt } from "./security-txt.js";
 import { SiteReplicator } from "./replication.js";
 import { SiteDirectory } from "./sites.js";
 import {
@@ -419,9 +421,10 @@ export async function buildRelayServer(
           );
         }
       })
-      .catch((error: unknown) =>
-        app.log.error({ err: error }, "Site replication failed"),
-      )
+      .catch((error: unknown) => {
+        metrics?.failed("replication");
+        app.log.error({ err: error }, "Site replication failed");
+      })
       .finally(() => {
         replicationInFlight = undefined;
       });
@@ -505,6 +508,17 @@ export async function buildRelayServer(
     if (!url.startsWith("/v1/") || url.startsWith("/v1/realtime")) return;
     presence.see(blindKey(request));
   });
+
+  const metrics = config.metricsPort ? new RelayMetrics() : undefined;
+  if (metrics) {
+    app.addHook("onResponse", async (request, reply) =>
+      metrics.request(
+        request.method,
+        request.routeOptions.url,
+        reply.statusCode,
+      ),
+    );
+  }
 
   await app.register(rateLimit, {
     global: true,
@@ -637,6 +651,12 @@ export async function buildRelayServer(
     reply.header("cache-control", "no-store");
     return statusPage;
   });
+
+  app.get("/.well-known/security.txt", async (_request, reply) =>
+    reply
+      .type("text/plain; charset=utf-8")
+      .send(securityTxt(config.securityContact)),
+  );
 
   app.get("/v1/config", async () => ({
     version: RELAY_API_VERSION,
@@ -962,12 +982,14 @@ ${challenge}`,
     cleanupInFlight = storage
       .cleanupExpired()
       .then(({ removed, errors }) => {
+        if (errors > 0) metrics?.failed("cleanup", errors);
         if (removed > 0 || errors > 0)
           app.log.info({ removed, errors }, "Capsule cleanup completed");
       })
-      .catch((error: unknown) =>
-        app.log.error({ err: error }, "Capsule cleanup failed"),
-      )
+      .catch((error: unknown) => {
+        metrics?.failed("cleanup");
+        app.log.error({ err: error }, "Capsule cleanup failed");
+      })
       .finally(() => {
         cleanupInFlight = undefined;
       });
@@ -1026,9 +1048,10 @@ ${challenge}`,
           app.log.info({ records, known: sites.size }, "Site records updated");
         await runReplication();
       })
-      .catch((error: unknown) =>
-        app.log.error({ err: error }, "Relay directory sync failed"),
-      )
+      .catch((error: unknown) => {
+        metrics?.failed("peer_sync");
+        app.log.error({ err: error }, "Relay directory sync failed");
+      })
       .finally(() => {
         peerSyncInFlight = undefined;
       });
@@ -1247,6 +1270,46 @@ ${challenge}`,
     app.decorate("capsuleMix", mix);
   }
 
+  const readMetrics = async (relayMetrics: RelayMetrics): Promise<string> => {
+    const free = await storage.freeDiskBytes().catch(() => {
+      relayMetrics.failed("storage");
+      return undefined;
+    });
+    return relayMetrics.text([
+      ...(free === undefined
+        ? []
+        : [
+            {
+              name: "disk_free_bytes",
+              help: "Space left where the capsules are stored.",
+              value: free,
+            },
+          ]),
+      {
+        name: "persistent_bytes",
+        help: "Ciphertext stored without an expiry.",
+        value: storage.persistentBytesUsed,
+      },
+      {
+        name: "persistent_limit_bytes",
+        help: "The most this relay stores without an expiry.",
+        value: config.maxPersistentBytes,
+      },
+      {
+        name: "replica_bytes",
+        help: "Ciphertext held as copies of sites.",
+        value: storage.replicaBytesUsed,
+      },
+      {
+        name: "replica_limit_bytes",
+        help: "The most this relay holds as copies of sites.",
+        value: config.maxReplicaBytes,
+      },
+      { name: "peers", help: "Relays this one knows.", value: peers.size },
+      { name: "sites", help: "Site records held.", value: sites.size },
+    ]);
+  };
+  app.decorate("capsuleMetrics", metrics ? () => readMetrics(metrics) : null);
   app.decorate("capsuleBridge", bridge ?? null);
   app.decorate("capsulePeers", peers);
   app.decorate("capsuleIdentity", identity);
@@ -1277,6 +1340,8 @@ ${challenge}`,
 declare module "fastify" {
   interface FastifyInstance {
     capsuleBridge: RelayBridge | null;
+    /** The operator's numbers, when they are on. */
+    capsuleMetrics: (() => Promise<string>) | null;
     capsulePeers: PeerDirectory;
     capsuleIdentity: RelayIdentity;
     capsuleStorage: CapsuleStorage;

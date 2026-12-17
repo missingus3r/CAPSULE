@@ -1,5 +1,6 @@
 import { startLanBeacon, localAddresses } from "@capsule/lan";
 import { loadRelayConfig } from "./config.js";
+import { startMetricsServer } from "./metrics.js";
 import { RELAY_SOFTWARE, buildRelayServer } from "./server.js";
 
 const config = loadRelayConfig();
@@ -11,6 +12,7 @@ const app = await buildRelayServer(config, {
 });
 
 let beacon: { close(): void } | undefined;
+let metrics: { close(): void } | undefined;
 
 let closing = false;
 const shutdown = async (signal: string): Promise<void> => {
@@ -19,6 +21,7 @@ const shutdown = async (signal: string): Promise<void> => {
   app.log.info({ signal }, "Shutting down CAPSULE relay");
   try {
     beacon?.close();
+    metrics?.close();
     await app.close();
     process.exitCode = 0;
   } catch (error) {
@@ -43,6 +46,13 @@ try {
       ? "CAPSULE relay is reachable and announcing itself to the network"
       : "CAPSULE relay started without CAPSULE_PUBLIC_URL: it can discover peers but cannot be announced to them",
   );
+  if (config.metricsPort && app.capsuleMetrics) {
+    metrics = await startMetricsServer(config.metricsPort, app.capsuleMetrics);
+    app.log.info(
+      { port: config.metricsPort },
+      "Metrics are on at /metrics, for this machine only",
+    );
+  }
   if (config.lanBeacon) {
     const address = app.server.address();
     const port =
