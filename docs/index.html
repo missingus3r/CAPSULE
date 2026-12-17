@@ -61,7 +61,7 @@
             "url": "https://missingus3r.github.io/CAPSULE/",
             "downloadUrl": "https://github.com/missingus3r/CAPSULE",
             "license": "https://www.mozilla.org/en-US/MPL/2.0/",
-            "softwareVersion": "1.3.0",
+            "softwareVersion": "1.4.0",
             "author": {
               "@type": "Person",
               "name": "missingus3r",
@@ -1139,7 +1139,7 @@
     </nav>
 
     <header class="hero wrap" id="top">
-      <div class="eyebrow">Version 1.3 · MPL-2.0 · Unaudited</div>
+      <div class="eyebrow">Version 1.4 · MPL-2.0 · Unaudited</div>
       <h1>
         You pay for the connection. <b>Everything past it</b> should belong to
         everyone.
@@ -1539,7 +1539,7 @@
             </tr>
             <tr>
               <td class="feat">Resists end-to-end timing correlation</td>
-              <td class="me"><span class="yes">✓</span></td>
+              <td class="me"><span class="partial">~</span></td>
               <td><span class="no">, </span></td>
               <td><span class="no">, </span></td>
               <td><span class="no">, </span></td>
@@ -1998,8 +1998,7 @@
           only the key can answer. The hostname is that address,
           <code>68.211.136.69</code>, spelled so a certificate can exist for it.
           The <code>/relay</code> after it is where the relay is mounted,
-          because that host also serves another site, and it is part of the
-          address.
+          and it is part of the address.
         </p>
         <p>
           Whether it is carrying anything right now is public:
@@ -2237,7 +2236,15 @@ capsule-id/
             <td class="v v-no">open</td>
           </tr>
         </table>
-        <h4>Before it can be called anonymous</h4>
+        <h4>If you need to be anonymous today</h4>
+        <p>
+          Turn on anonymous mode and choose where you connect from. The most
+          complete way is Tor: Tor Browser, or <code>--tor</code> in the CLI.
+          Without Tor, use a VPN that keeps no logs, which still sees your
+          address, or a public network for a short time, where cameras,
+          registration or your own accounts can give you away.
+        </p>
+        <h4>Before the mix network can be called anonymous</h4>
         <p>
           Independent operators in different jurisdictions; enough users to hide
           in; published measurements; an external cryptographic review of this

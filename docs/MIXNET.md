@@ -1,7 +1,7 @@
 # CAPSULE's mix network
 
 **Status:** implemented and working; no external audit
-**Date:** 2026-08-30
+**Date:** 2026-12-17, for CAPSULE 1.4
 **Scope:** relays as mix nodes; the CLI, the web app and the extension as clients
 
 ## 1. First, because it changes everything else
@@ -135,7 +135,9 @@ This has a consequence worth stating plainly: **your provider knows you exist.**
 It sees an address polling a mailbox. It does not see what you asked or of
 whom, but it knows somebody is using the network from there. That is inherent
 to a client that cannot be dialled; it is not an oversight. Pick a provider you
-are comfortable with, or put Tor underneath.
+are comfortable with, or put Tor underneath. Since 1.4 the provider is never
+also the first hop when there is another relay to use, so it does not get to
+see the request leave as well.
 
 ### 3.5 The cover traffic
 
@@ -183,6 +185,7 @@ CAPSULE_MIX_COVER_INTERVAL_MS=30000   # how often it emits a loop
 CAPSULE_MIX_MAX_DELAY_MS=300000       # cap on the delay a sender may ask for
 CAPSULE_MIX_MAX_QUEUED=2048           # packets it may be holding
 CAPSULE_MIX_MAILBOX_TTL_MS=3600000    # how long an unclaimed reply is kept
+CAPSULE_MIX_MAX_MAILBOX_MESSAGES=1024 # replies kept at once, 64 KiB each
 CAPSULE_MIX_RATE_LIMIT_MAX=12000      # mix traffic is not API traffic
 ```
 
@@ -200,11 +203,24 @@ between the packet that came in and the one that went out.
 
 ## 5. What this network does not do
 
-In order of what matters most.
+1.4 closed a good part of this list. These no longer apply:
+
+| Was a limit until 1.4                                             | Now                                                                         |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| A recorded packet worked once more after a relay restarted        | The record of packets already seen survives a restart                       |
+| The relay holding your mailbox could also be your way in          | It is never the first hop when there is another relay                       |
+| The number of hops shown was the longer of the two directions     | It is the shorter one: what you are told is what you get                    |
+| Paths and delays came from a generator not meant for security     | They come from the system's cryptographic generator                         |
+| Unread replies could fill a relay's memory and take it down       | There is a total, the oldest makes room, and they expire by the clock       |
+| Asking through the network skipped the limit on permanent storage | Everybody arriving through it shares one sender's allowance                 |
+| File sizes were exact unless the sender asked for padding         | Sizes are rounded up to a category by default, with or without this network |
+
+What is left, in order of what matters most.
 
 **It does not protect you when the anonymity set is small.** Said above and
 first for a reason. Four nodes under one operator are not an anonymity network;
-they are a way for a relay not to see your IP.
+they are a way for a relay not to see your IP. The public network today is one
+relay, so it is not even that yet: that relay sees both ends.
 
 **It does not resist a global passive observer.** Somebody who sees every link
 can, with enough traffic and time, do statistical flow analysis. Delays and
@@ -216,6 +232,17 @@ nodes around yours and can suppress everyone else's traffic can isolate your
 packet. Cover loops and random path selection make this expensive; it is not
 solved, and it is an open problem in the literature.
 
+**It does not hide when you are active.** Relays send cover traffic, at a fixed
+interval, and only once they know another relay to send it through. Clients send
+none. Whoever watches your connection sees when you use the network, though not
+for what.
+
+**It does not protect old traffic from a stolen key.** A relay's mix key is
+permanent. Somebody who records packets and later gets that key can open that
+relay's layer of them. For the same reason a packet recorded and sent again
+after the replay window, an hour by default, is processed again. Both need keys
+that expire.
+
 **It does not resist Sybil on its own.** Proof of work on announcements and the
 cap per apparent operator make inventing nodes expensive. A resourced adversary
 can still stand up many. A large directory is not evidence of independence:
@@ -223,7 +250,8 @@ look at who operates the relays, not how many there are.
 
 **It does not hide that you are using CAPSULE.** Your internet provider sees
 connections to a relay. That is what Tor underneath, or a bridge, is for: see
-[CENSORSHIP.md](./CENSORSHIP.md).
+[CENSORSHIP.md](./CENSORSHIP.md). For being anonymous today, with this network
+as small as it is, see [THREAT_MODEL.md](./THREAT_MODEL.md) §1.
 
 **It needs relays, and most readers have too few.** Every client can use the
 network now, the CLI, the web app and the extension, but a path needs relays
@@ -249,7 +277,7 @@ a cryptographic review.
 Three questions, in order:
 
 1. **Who are you hiding from?** If it is the relay storing the file, this
-   network helps today. If it is your internet provider, you need Tor. If it is
+   network helps as soon as there are relays besides that one. If it is your internet provider, you need Tor. If it is
    somebody who sees the whole network, this is not enough and probably nothing
    you can install is.
 2. **How many separate operators are there?** Not how many nodes: how many

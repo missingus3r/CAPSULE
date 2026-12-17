@@ -1,7 +1,7 @@
 # CAPSULE: threat model
 
-**Status:** current for CAPSULE 1.3
-**Date:** 2026-08-30
+**Status:** current for CAPSULE 1.4
+**Date:** 2026-12-17
 **Scope:** protocol v1, v2 and v3; the web app, CLI, SDK, browser extension and
 reference relay
 
@@ -10,7 +10,7 @@ covers what changed in v0.2 (partial anonymisation, capsules without expiry, an
 open network), 13 covers v1.0 (`k`-of-`n` sharing, recovery, and the findings of
 the security review with their fixes), 14 the mix network of 1.1, 15 the
 `.capsule` sites of 1.2, and 16 the bridges, offline capsules and uniform
-manifests of 1.3.
+manifests of 1.3. Section 17 covers the review behind 1.4.
 
 ## 1. Executive summary
 
@@ -19,17 +19,30 @@ CAPSULE is designed so that a relay can store and deliver a temporary file
 on the client and the key travels in the link's fragment, not in the HTTP
 requests to the relay.
 
-The promise ends there. CAPSULE **is not an anonymity network**. The relay, the
-internet provider, a CDN or a network observer can infer who connects, when, how
-much they transfer and which relay they use. There is also no technical way to
-stop a recipient copying the file, or to prove that a malicious relay deleted
-all of its backups.
+**Being anonymous depends on how you connect.** Encryption hides what you send,
+not where you send it from: on an ordinary connection the relay, the internet
+provider, a CDN or a network observer can infer who connects, when, how much
+they transfer and which relay they use. Until the conditions in §14.5 are met,
+CAPSULE's own mix network does not change that. Somebody who needs to be
+anonymous turns on anonymous mode and then connects, from strongest to weakest:
+
+1. **Through Tor**, with Tor Browser or `--tor` in the CLI. The relay sees an
+   address that many others share, and no single party sees both ends.
+2. **Through a VPN that keeps no logs.** The relay sees the VPN's address. The
+   VPN sees yours, so this moves the trust rather than removing it.
+3. **From a public network, for a short time.** The relay sees the address of
+   the place. It can still lead to you through cameras, a registration, the
+   device itself or an account signed in to while there.
+
+There is also no technical way to stop a recipient copying the file, or to prove
+that a malicious relay deleted all of its backups.
 
 A safe statement for the product:
 
 > CAPSULE protects the content and detects tampering for as long as the key
-> stays secret. The link grants access. It does not hide network identities and
-> does not guarantee that copies disappear.
+> stays secret. The link grants access. It does not hide your network address by
+> itself: for that, connect through Tor, a VPN that keeps no logs or a public
+> network. It does not guarantee that copies disappear.
 
 ## 2. System and trust boundaries
 
@@ -89,18 +102,20 @@ mechanism.
 - The client's IP and connection characteristics, unless the client uses a
   compatible privacy network of its own.
 - The time of creation, uploads, reads, deletion and expiry.
-- The identifier, state, chunk count and encrypted byte count.
+- The identifier, state, chunk count and encrypted byte count. Since 1.4 the
+  count is a size category unless the sender turned padding off.
 - The requested and effective TTL, and the frequency of retries.
 - Bearer tokens while it processes a request. It should keep only their hashes,
   but a malicious relay can record the values.
-- A probable correlation between an upload and later reads, by size and time.
+- A probable correlation between an upload and later reads, by size category and
+  time.
 
 ### 4.2 What the relay should not be able to observe
 
 - The AES key or the nonce prefix.
 - The file's plaintext.
 - The name, MIME type, note and exact original size inside the manifest, though
-  it can approximate the size from the ciphertext and overhead.
+  it sees which size category the file falls in.
 - The channel or human identity through which the link was shared.
 
 ### 4.3 Other observers
@@ -163,11 +178,11 @@ non-repudiation.
 
 CAPSULE does not guarantee:
 
-- **Anonymity, unlinkability or network metadata protection by default.**
-  Without `--mix`, there is no mixing, padding of the connection, or cover
-  traffic.
-- **Correlation resistance.** An observer can link an upload of size X with a
-  similar download shortly afterwards.
+- **Anonymity, unlinkability or network metadata protection by default.** It
+  depends on how you connect: §1 lists the ways, from Tor down. Without `--mix`
+  there is no mixing or cover traffic.
+- **Correlation resistance.** An observer can link an upload in one size
+  category with a download in the same one shortly afterwards.
 - **Availability or censorship resistance in general.** A relay can go down,
   block a country, delete data or be blocked. Bridges (§16) address enumeration
   and probing, not traffic analysis.
@@ -196,22 +211,24 @@ CAPSULE does not guarantee:
 
 ## 8. Threat analysis and controls
 
-| Threat                                | Control                                                                                       | Residual risk                                                                                          |
-| ------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Relay or disk thief reads files       | AES-256-GCM on the client; the key never reaches the relay                                    | Size, time and pattern stay visible; a leaked capability decrypts                                      |
-| Relay alters or reorders ciphertext   | GCM tags, per-index nonce and AAD; size and count authenticated in the manifest               | It can omit everything or deny service                                                                 |
-| GCM nonce reuse                       | CSPRNG; a new prefix per capsule; index 0 exclusive to the manifest; chunks never overwritten | A client bug can destroy the security; needs tests and review                                          |
-| Enumeration and brute force           | IDs ≥128 bits, 256-bit tokens, uniform errors and rate limiting                               | The relay knows all of its own IDs; leaked links bypass brute force                                    |
-| Network interception                  | HTTPS required in production, plus content encryption                                         | TLS does not hide IP/domain/volume; the TLS endpoint sees bearer tokens                                |
-| Redirect steals a bearer token        | Endpoints with no redirects; clients must refuse them                                         | A compromised proxy or origin can still capture requests                                               |
-| Leak through the fragment             | The fragment is not sent over HTTP; CSP, no third parties, `no-referrer`, address bar cleared | History, clipboard, extensions, preview bots and the external channel remain                           |
-| Malicious web code                    | CSP, pinned build, minimal dependencies, future audit; the CLI as an alternative              | Dynamically served web code remains a strong trust point                                               |
-| Token in logs                         | Redaction in the application, reverse proxy and errors; hashes at rest                        | A malicious operator or external configuration can still record it                                     |
-| Path traversal / XSS via name or MIME | Metadata authenticated but treated as untrusted; name sanitised and download forced           | The user can still open a dangerous file locally                                                       |
-| Use after the TTL                     | Validation before every read and an automatic cleaner                                         | A malicious clock or relay, backups, or an earlier download make disappearance impossible to guarantee |
-| Storage abuse                         | Maximum size and TTL, reservations, quotas, rate limiting and cleanup of incomplete uploads   | Botnets and distributed DDoS can overwhelm a single instance                                           |
-| Sender/receiver correlation           | `--mix` where the network is large enough; otherwise Tor or a VPN externally                  | High; deliberately a non-guarantee at small network sizes                                              |
-| Relay unavailable or censored         | Mirrors, `k`-of-`n` sharing, clear errors and chunked download                                | No P2P; a censor who blocks every known relay blocks the network                                       |
+| Threat                                    | Control                                                                                                                                                               | Residual risk                                                                                          |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Relay or disk thief reads files           | AES-256-GCM on the client; the key never reaches the relay                                                                                                            | Size category, time and pattern stay visible; a leaked capability decrypts                             |
+| Relay alters or reorders ciphertext       | GCM tags, per-index nonce and AAD; size and count authenticated in the manifest                                                                                       | It can omit everything or deny service                                                                 |
+| GCM nonce reuse                           | CSPRNG; a new prefix per capsule; index 0 exclusive to the manifest; chunks never overwritten                                                                         | A client bug can destroy the security; needs tests and review                                          |
+| Enumeration and brute force               | IDs ≥128 bits, 256-bit tokens, uniform errors and rate limiting                                                                                                       | The relay knows all of its own IDs; leaked links bypass brute force                                    |
+| Network interception                      | HTTPS required in production, plus content encryption                                                                                                                 | TLS does not hide IP/domain/volume; the TLS endpoint sees bearer tokens                                |
+| Redirect steals a bearer token            | Endpoints with no redirects; clients must refuse them                                                                                                                 | A compromised proxy or origin can still capture requests                                               |
+| Leak through the fragment                 | The fragment is not sent over HTTP; CSP, no third parties, `no-referrer`, address bar cleared                                                                         | History, clipboard, extensions, preview bots and the external channel remain                           |
+| Malicious web code                        | CSP, pinned build, minimal dependencies, future audit; the CLI as an alternative                                                                                      | Dynamically served web code remains a strong trust point                                               |
+| Token or capsule identifier in logs       | Redaction in the application, reverse proxy and errors; hashes at rest; the request log names the route, never the path                                               | A malicious operator or a reverse proxy that logs requests can still record it                         |
+| Path traversal / XSS via name or MIME     | Metadata authenticated but treated as untrusted; name sanitised and download forced                                                                                   | The user can still open a dangerous file locally                                                       |
+| Use after the TTL                         | Validation before every read and an automatic cleaner                                                                                                                 | A malicious clock or relay, backups, or an earlier download make disappearance impossible to guarantee |
+| Storage abuse                             | Maximum size and TTL, reservations taken in the step that checks them, quotas that also cover the mix, unfinished uploads dropped after an hour, a floor of free disk | Botnets and distributed DDoS can overwhelm a single instance                                           |
+| Memory abuse through mailboxes            | A total number of messages, oldest-first eviction, expiry by the clock                                                                                                | A flood can push out messages somebody had not collected yet                                           |
+| Relay made to read its operator's network | Addresses filtered and resolved before connecting; no redirect is ever followed                                                                                       | DNS rebinding (§13.4), unless the host also blocks private ranges                                      |
+| Sender/receiver correlation               | Tor, a VPN that keeps no logs or a public network; `--mix` once the network is large enough                                                                           | High on an ordinary connection; deliberately a non-guarantee at small network sizes                    |
+| Relay unavailable or censored             | Mirrors, `k`-of-`n` sharing, clear errors and chunked download                                                                                                        | No P2P; a censor who blocks every known relay blocks the network                                       |
 
 ## 9. Operational security requirements
 
@@ -226,7 +243,10 @@ A conforming production deployment must:
   CSP and appropriate anti-sniffing headers;
 - bound request size before buffering, as well as rate, connections, incomplete
   reservations, bytes per capsule and TTL;
-- run the relay as an unprivileged user with access only to its own directory;
+- run the relay as an unprivileged user with access only to its own directory,
+  shared with no other service on the machine;
+- keep no access log for the relay in the reverse proxy, and tell the relay which
+  proxy to trust (`CAPSULE_TRUST_PROXY`) so limits apply per sender;
 - separate configuration backups from ephemeral data and document whether they
   exist;
 - keep the clock synchronised and monitor failures of the expiry process;
@@ -264,7 +284,7 @@ The controls, in both cases:
   to build;
 - bounds on what replication takes on (`CAPSULE_MAX_REPLICA_BYTES`, a renewable
   lease per copy), and the option not to carry sites at all;
-- minimal log retention, with an explicit and proportionate exception in cases
+- minimal log retention, with nothing that names a capsule, with an explicit and proportionate exception in cases
   of abuse;
 - clear terms that do not claim cryptography avoids liability.
 
@@ -318,14 +338,14 @@ an anonymity network.
 
 ### 12.1 Anonymisation: what it covers and what it does not
 
-| Mechanism                              | What an observer stops seeing                | What they still see                                               |
-| -------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------- |
-| Stripping the file's metadata          | EXIF/GPS/camera serial, XMP, PNG text chunks | The content itself, to whoever receives it; watermarks            |
-| Neutral name and mime type             | The real name inside the encrypted manifest  | Nothing new: the manifest was already encrypted                   |
-| Size-class padding                     | The exact size of the capsule                | The size class and the number of chunks                           |
-| Jitter between chunks                  | The exact upload pattern                     | The start, the end and the total volume                           |
-| SOCKS5/Tor in the CLI                  | The client's IP, from the relay              | That the connection exists, to the proxy and the local ISP        |
-| Relay without IPs (`CAPSULE_IP_BLIND`) | The IP in logs and rate-limit state          | The IP on the socket while the connection lasts, and at the proxy |
+| Mechanism                                   | What an observer stops seeing                | What they still see                                               |
+| ------------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------- |
+| Stripping the file's metadata               | EXIF/GPS/camera serial, XMP, PNG text chunks | The content itself, to whoever receives it; watermarks            |
+| Neutral name and mime type                  | The real name inside the encrypted manifest  | Nothing new: the manifest was already encrypted                   |
+| Size-class padding, on by default since 1.4 | The exact size of the capsule                | The size class and the number of chunks                           |
+| Jitter between chunks                       | The exact upload pattern                     | The start, the end and the total volume                           |
+| SOCKS5/Tor in the CLI                       | The client's IP, from the relay              | That the connection exists, to the proxy and the local ISP        |
+| Relay without IPs (`CAPSULE_IP_BLIND`)      | The IP in logs and rate-limit state          | The IP on the socket while the connection lasts, and at the proxy |
 
 Limits that have to be said out loud:
 
@@ -339,8 +359,8 @@ Limits that have to be said out loud:
   the load balancer and the network provider still see the connection.
 - Tor in the CLI protects against the relay, not against an adversary watching
   both ends.
-- The web application does not route through Tor. Saying otherwise would be
-  false: the browser uses the user's own network.
+- The web application does not route through Tor by itself: the browser uses the
+  user's own network. Opened in Tor Browser, it does.
 
 ### 12.2 Capsules without expiry
 
@@ -390,7 +410,7 @@ surface:
 | A peer invents relays that do not exist        | Every learned address is probed against `GET /v1/info` and kept only if the identity matches                                                                                                   |
 | An attacker impersonates a relay's identity    | `relayId` is the digest of the public key; the announcement is Ed25519-signed with a ±5 min window                                                                                             |
 | Directory poisoning (Sybil)                    | A `CAPSULE_MAX_PEERS` limit, eviction after repeated failures, and no automatic trust decisions                                                                                                |
-| SSRF from the relay itself while probing peers | Loopback, link-local, private ranges and CGNAT are refused unless `CAPSULE_ALLOW_PRIVATE_PEERS`                                                                                                |
+| SSRF from the relay itself while probing peers | Loopback, link-local, private ranges and CGNAT are refused unless `CAPSULE_ALLOW_PRIVATE_PEERS`; redirects are never followed                                                                  |
 | SSRF through the relay a site record names     | Same check before replication fetches anything: the record is signed by its publisher, so the URL in it is attacker-chosen. Bodies are capped while reading, not trusted from `Content-Length` |
 | A mirror widening the observation surface      | Mirroring is explicit and optional; each extra copy is one more operator seeing size and time                                                                                                  |
 | A relay keeps a copy after deletion            | Deletion is best-effort and reported relay by relay; it is never claimed that the copy is gone                                                                                                 |
@@ -467,7 +487,8 @@ _Fix:_ replaced with an address parser that normalises every equivalent form
 (decimal IPv4, compressed IPv6, IPv4 embedded in IPv6, NAT64) and blocks
 private, loopback, link-local, CGNAT, multicast, reserved and documentation
 ranges, plus local names. The relay also **resolves** names and rejects those
-pointing at such addresses.
+pointing at such addresses. (A redirect from an address that passed was still
+followed. That was found and closed in 1.4: §17.)
 
 **2. Client-side discovery had no such filter, and the CSP allowed it
 (medium).** A relay's peer list is written by that relay. A hostile relay could
@@ -516,8 +537,9 @@ Listed because they are still there, not because they are acceptable forever.
   before connecting, but the platform does not allow pinning the connection to
   the verified address. Between the check and the request, a name can start
   resolving elsewhere. Closing it requires a custom connector; until then, an
-  operator hosting sensitive internal services should isolate the relay on the
-  network.
+  operator hosting sensitive internal services should block private ranges for
+  the relay's process, which [RUN_A_RELAY.md](./RUN_A_RELAY.md) shows how to do.
+  The genesis relay does.
 - **A packet older than the replay window.** Each mix key is permanent, and a
   relay remembers the packets it has seen for an hour by default. One recorded
   and sent again after that is processed again. Closing it needs keys that
@@ -527,10 +549,11 @@ Listed because they are still there, not because they are acceptable forever.
   touched. The interface says so explicitly rather than calling the file clean.
 - **Unsupported formats.** TIFF, exotic HEIF and proprietary containers are
   sent unchanged, and that is reported.
-- **The web application does not route through Tor.** Only the CLI can. Saying
-  otherwise would be false: the browser uses the network of whoever opens it.
+- **The web application does not route through Tor by itself.** The CLI does with
+  `--tor`; the web app does when it is opened in Tor Browser, and otherwise uses
+  the network of whoever opens it.
 - **Timing and volume.** Still observable by every relay involved. Padding
-  protects the size; nothing yet protects the moment.
+  protects the exact size; nothing yet protects the moment.
 - **Operator diversity.** The cap per apparent operator and the proof of work
   make Sybil expensive, not impossible. A large directory is not evidence of
   jurisdictional or operational independence.
@@ -544,8 +567,8 @@ Listed because they are still there, not because they are acceptable forever.
   relays but cannot invent them**, because every relay learned through one is
   verified independently. What remains is that a seed which answers correctly
   can still show a partial view, and that the safest default is more than one
-  seed run by more than one person. `DEFAULT_SEEDS` ships empty: an unpinned
-  default would be strictly worse than none.
+  seed run by more than one person. `DEFAULT_SEEDS` ships with one, the genesis
+  relay, pinned; a second one, run by somebody else, is still missing.
 
 ## 14. The mix network (1.1)
 
@@ -583,8 +606,8 @@ provider still sees that there is a connection.
   changed bit randomises all 64 KiB and the destination rejects it. Verified in
   the tests.
 - **A repeated packet is discarded.** Each hop stores a tag derived from the
-  shared secret for a window, across restarts. Without it, resending a packet and watching which
-  one comes out twice links the two ends.
+  shared secret for a window, across restarts. Without it, resending a packet and watching which one
+  comes out twice links the two ends.
 - **A node does not reveal why it dropped something.** Every response is `202`.
 - **There is no exit node.** The destination is the relay storing the capsule,
   so no party sees the request in the clear without also being its recipient.
@@ -594,7 +617,8 @@ provider still sees that there is a connection.
 **The mailbox provider knows you exist.** It sees an address polling a mailbox.
 It does not see what you asked or of whom. That is inherent to a client that
 cannot receive connections. Mitigation: choose the provider deliberately, or
-put Tor underneath with `--tor --mix`.
+put Tor underneath with `--tor --mix`. Since 1.4 the provider is never also the
+first hop when there is another relay to use.
 
 **The first hop sees your address.** Like a guard in Tor, and for the same
 reason. Unlike Tor, there are **no guard nodes** here: the first hop is chosen
@@ -817,3 +841,38 @@ a choice.
 This is the only kind of work that improves an anonymity set from inside the
 code. The rest of that number is adoption, and no commit changes it: see
 [COMPARISON.md](./COMPARISON.md).
+
+## 17. The review behind 1.4
+
+A second internal review, this time of the whole system: the relay, the
+cryptography, the mix network, the clients and the genesis relay as it was
+actually deployed. Like the one in §13.3 it was made by the project itself and
+does not replace an external audit. No attack on the encryption, the signatures
+or the capabilities succeeded. What did was in how a relay spends its resources
+and whom it talks to.
+
+| Finding                                                                                               | What it allowed                                                           | Fix in 1.4                                                                                                  |
+| ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| A relay checked an address before dialling it, then followed a redirect from it unchecked             | Reading a page on the operator's internal network, with no credential     | No request a relay makes follows a redirect                                                                 |
+| Space without expiry was reserved on request and never released; the mix skipped the per-sender quota | Filling the permanent quota without uploading a byte                      | Unfinished reservations expire after an hour, the mix shares one quota, space is taken in the checking step |
+| Mailboxes had no total, and expired messages went only when somebody polled                           | Exhausting the relay's memory                                             | A total, oldest-first eviction and a sweep by the clock                                                     |
+| Behind a reverse proxy every sender had the proxy's address                                           | One sender using up everybody's rate limit                                | `CAPSULE_TRUST_PROXY`, which takes addresses only                                                           |
+| The record of packets already seen was lost on restart                                                | Replaying a recorded mix packet once                                      | The record is kept on disk, with times rounded to the hour                                                  |
+| The request log named the path                                                                        | A list of which capsules were asked for, and by whom if a proxy logged it | The log names the route                                                                                     |
+| The mailbox relay could also be the entry                                                             | One relay seeing the same address ask and receive                         | It is never the entry when there is another                                                                 |
+| Sizes were exact unless the sender asked for padding                                                  | Telling files apart by size, and telling apart who asked                  | Padding is the default                                                                                      |
+
+**What this leaves open:**
+
+- **There is one public relay**, so the mix network protects nobody yet. §14.5
+  still applies in full.
+- **A name that changes its address between the check and the connection** can
+  still point a relay inwards. An operator with something to protect on the same
+  network should block private ranges for the relay's process, as
+  [RUN_A_RELAY.md](./RUN_A_RELAY.md) describes.
+- **Mix keys do not rotate.** Somebody who obtains a relay's key can open that
+  relay's layer of traffic recorded earlier.
+- **Cover traffic leaves at a fixed interval and only relays send it**, so a
+  client's activity is visible as activity.
+- **The genesis relay is one machine** whose name depends on a third party,
+  sslip.io. New installs have no second door.

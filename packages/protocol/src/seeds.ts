@@ -56,8 +56,8 @@ export const DEFAULT_SEEDS: readonly string[] = [
   // that IP. Pinned, so seizing the name, the certificate or the host is not
   // enough to stand in for it — only the key can answer the challenge.
   //
-  // It is mounted under `/relay` because the host also serves another site,
-  // and that path is part of the address: every route is appended to it.
+  // It is mounted under `/relay`, and that path is part of the address: every
+  // route is appended to it.
   "https://68.211.136.69.sslip.io/relay#W0rKZRPcxcCWT4So5LorArlH4O3slgXiUxs4EWx4n2M",
 ];
 

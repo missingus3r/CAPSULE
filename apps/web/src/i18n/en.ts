@@ -63,7 +63,7 @@ export const en = {
   "mix.unavailable":
     "No relay in reach forwards for others. Start one with CAPSULE_MIX_ENABLED=true.",
   "mix.verdict.single-node":
-    "{mixes} mix across {operators} apparent operator, {hops} hops each way. This is not anonymity: with one node, that node sees both ends.",
+    "{mixes} mix across {operators} apparent operator, {hops} hops each way. This is not anonymity: with one node, that node sees both ends. See “How to be anonymous” on this page.",
   "mix.verdict.minimal":
     "{mixes} mixes across {operators} apparent operators, {hops} hops each way. Enough to keep the storing relay from seeing you, and not enough for anything more.",
   "mix.verdict.small":
@@ -164,7 +164,22 @@ export const en = {
   "privacy.step3.detail": "Anyone holding it can download and decrypt.",
   "privacy.details.summary": "What can still be seen",
   "privacy.details.body":
-    "The relay sees your IP address at the moment you connect, though it does not keep it. Anonymous mode removes the file's metadata, hides the name and pads the size to a category, but it does not hide your address. Mix routing does: the request travels through several relays and the one storing the capsule never learns who asked. Neither hides that you use CAPSULE at all: the CLI has {flag} for that. Encryption does not protect an infected device, nor stop whoever receives the file from keeping a copy.",
+    "The relay sees your IP address at the moment you connect, though it does not keep it. Anonymous mode removes the file's metadata, hides the name and pads the size to a category, but it does not hide your address. Mix routing does, and only when there are several relays run by different people. Encryption does not protect an infected device, nor stop whoever receives the file from keeping a copy.",
+
+  "privacy.anonymous.summary": "How to be anonymous",
+  "privacy.anonymous.body":
+    "Turn on anonymous mode and choose where you connect from, because that is what shows your address:",
+  "privacy.anonymous.tor.title": "With Tor, the most complete",
+  "privacy.anonymous.tor.detail":
+    "Open this page in Tor Browser, or use the CLI with {flag}. The relay sees a Tor address, not yours. Tor Browser does not open pages running on your own computer: use the CLI there.",
+  "privacy.anonymous.vpn.title":
+    "Without Tor, through a VPN that keeps no logs",
+  "privacy.anonymous.vpn.detail":
+    "The relay sees the VPN's address. The VPN does see yours, so you depend on it keeping its word.",
+  "privacy.anonymous.public.title":
+    "Without Tor, from a public network and only for a while",
+  "privacy.anonymous.public.detail":
+    "The relay sees the address of the place. Do not sign in to your accounts there, and bear in mind the place may have cameras or ask who you are.",
 
   "mode.publish": "Publish",
   "conn.checking": "Looking for a relay…",

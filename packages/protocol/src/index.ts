@@ -21,6 +21,7 @@ export * from "./offline.js";
 export * from "./recovery.js";
 export * from "./shamir.js";
 export * from "./site.js";
+export * from "./version.js";
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();

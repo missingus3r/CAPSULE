@@ -3,6 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  CAPSULE_REPOSITORY,
+  CAPSULE_VERSION,
+  DEFAULT_SEEDS,
+  parseSeedRefs,
+} from "@capsule/protocol";
+import {
   PresenceCounter,
   readPresenceRecord,
   writePresenceRecord,
@@ -148,8 +154,37 @@ describe("what survives a restart", () => {
 });
 
 describe("the page it is drawn on", () => {
+  const GENESIS_ID = parseSeedRefs(DEFAULT_SEEDS)[0]?.relayId ?? "";
+  const page = async (
+    relay: { relayId: string; nickname?: string } = { relayId: "another-id" },
+  ) => (await import("../src/realtime-page.js")).realtimePage(relay);
+
+  it("says which relay this is and which version it runs", async () => {
+    const html = await page({ relayId: "another-id", nickname: "mine" });
+    expect(html).toContain("another-id");
+    expect(html).toContain("mine");
+    expect(html).toContain(`v${CAPSULE_VERSION}`);
+  });
+
+  it("marks the genesis relay by its key, not by what it calls itself", async () => {
+    expect(GENESIS_ID).not.toBe("");
+    expect(await page({ relayId: GENESIS_ID })).toContain("Genesis relay");
+    expect(
+      await page({ relayId: "another-id", nickname: "genesis" }),
+    ).not.toContain("Genesis relay");
+  });
+
+  it("does not let a nickname write markup into the page", async () => {
+    const html = await page({
+      relayId: "another-id",
+      nickname: '<img src=x onerror="alert(1)">',
+    });
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;img");
+  });
+
   it("asks the relay for its numbers and nothing else", async () => {
-    const { REALTIME_PAGE } = await import("../src/realtime-page.js");
+    const REALTIME_PAGE = await page();
     // A page that reached anywhere else would be telling somebody other than
     // the relay, which the reader was already talking to, that they are here.
     const urls = [...REALTIME_PAGE.matchAll(/fetch\("([^"]+)"/gu)].map(
@@ -157,14 +192,21 @@ describe("the page it is drawn on", () => {
     );
     // Relative, so it stays under whatever path the relay is mounted at.
     expect(urls).toEqual(["v1/realtime"]);
-    expect(REALTIME_PAGE).not.toMatch(/https?:\/\//u);
+    // The only address elsewhere is the link to the source, which nobody
+    // visits unless they click, and which is not told where they came from.
+    expect(REALTIME_PAGE.match(/https?:\/\/[^"\s<]+/gu)).toEqual([
+      CAPSULE_REPOSITORY,
+    ]);
+    expect(REALTIME_PAGE).toContain(
+      `href="${CAPSULE_REPOSITORY}" rel="noreferrer noopener"`,
+    );
   });
 
   it("names every element its script writes into", async () => {
     // The script and the markup are two halves of one file with nothing
     // checking they agree; a renamed id is a number that silently stops
     // updating.
-    const { REALTIME_PAGE } = await import("../src/realtime-page.js");
+    const REALTIME_PAGE = await page();
     // Ids reach the DOM two ways here: straight through getElementById, and
     // as the first argument to the page's own `set` helper.
     const written = new Set([

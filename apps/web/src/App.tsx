@@ -15,6 +15,7 @@ import {
   type MixNetworkStrength,
 } from "@capsule/mixnet";
 import {
+  CAPSULE_VERSION,
   DEFAULT_INDEX_SITE,
   defaultSeedOrigins,
   decodeShareCapability,
@@ -141,6 +142,10 @@ const MIX_MEAN_DELAY_MS = 2_000;
  */
 const EXTENSION_INSTALL_URL =
   "https://github.com/missingus3r/CAPSULE#read-one-in-any-chromium-browser";
+
+/** What changed in the version shown at the foot of the page. */
+const CHANGELOG_URL =
+  "https://github.com/missingus3r/CAPSULE/blob/main/CHANGELOG.md";
 
 /**
  * The `.capsule` name of a directory of sites, when whoever deployed this app
@@ -362,12 +367,26 @@ function PrivacyAside({
       </div>
       <details>
         <summary>{t("privacy.details.summary")}</summary>
+        <p>{t("privacy.details.body")}</p>
+      </details>
+      <details>
+        <summary>{t("privacy.anonymous.summary")}</summary>
+        <p>{t("privacy.anonymous.body")}</p>
         <p>
+          <strong>{t("privacy.anonymous.tor.title")}.</strong>{" "}
           <WithCode
-            text={t("privacy.details.body")}
+            text={t("privacy.anonymous.tor.detail")}
             name="flag"
             value="--tor"
           />
+        </p>
+        <p>
+          <strong>{t("privacy.anonymous.vpn.title")}.</strong>{" "}
+          {t("privacy.anonymous.vpn.detail")}
+        </p>
+        <p>
+          <strong>{t("privacy.anonymous.public.title")}.</strong>{" "}
+          {t("privacy.anonymous.public.detail")}
         </p>
       </details>
       <NetworkPanel relays={relays} relayUrl={relayUrl} />
@@ -1554,7 +1573,12 @@ export default function App() {
 
       <footer>
         <Brand />
-        <span>{t("footer.noTracking")}</span>
+        <span>
+          {t("footer.noTracking")}{" "}
+          <a href={CHANGELOG_URL} target="_blank" rel="noreferrer noopener">
+            v{CAPSULE_VERSION}
+          </a>
+        </span>
       </footer>
     </div>
   );

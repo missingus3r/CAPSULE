@@ -5,6 +5,7 @@ import { access, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { Readable } from "node:stream";
 import {
+  CAPSULE_VERSION,
   DEFAULT_SEEDS,
   parseSeedRef,
   combineShares,
@@ -75,7 +76,7 @@ const program = new Command();
 program
   .name("capsule")
   .description("Send and receive private, temporary CAPSULE payloads")
-  .version("1.3.0")
+  .version(CAPSULE_VERSION)
   .option("--json", "print machine-readable JSON")
   .option(
     "--proxy <url>",

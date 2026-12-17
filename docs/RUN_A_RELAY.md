@@ -1,6 +1,6 @@
 # Run your own relay
 
-**Status:** operational guide for CAPSULE 1.3
+**Status:** operational guide for CAPSULE 1.4
 **Date:** 2026-08-30
 
 There is no registration, no allow-list and nobody to ask. A CAPSULE relay is
@@ -203,6 +203,17 @@ including the ways they can be written in IPv6 (`[::ffff:7f00:1]` is
 you run the relay on a machine that also hosts internal services, isolating it
 on the network is still the prudent thing.
 
+With systemd that is one line in the relay's unit, which keeps holding if a name
+changes its address between the check and the connection:
+
+```ini
+IPAddressDeny=169.254.0.0/16 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+```
+
+Loopback is left out because a reverse proxy on the same machine needs it.
+Adding `User=` with an account of its own and `MemoryMax=` is worth the two
+extra lines.
+
 Verify from another machine:
 
 ```bash
@@ -281,8 +292,11 @@ somebody typing it in and wrong for anything that ships with the software.
 https://your-relay.example/realtime
 ```
 
-A page with two numbers and their peaks: addresses that made a request in the
-last five minutes, and relays in your directory. It is there so an operator can
+A page that says which relay this is, with its name, its full identifier and the
+version it runs, followed by two numbers and their peaks: addresses that made a
+request in the last five minutes, and relays in your directory. The genesis
+relay is marked as such by its identifier, not by its name, which anybody can
+pick. It is there so an operator can
 tell a relay that is carrying traffic from one that is merely running, without
 installing anything.
 

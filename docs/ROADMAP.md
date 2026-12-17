@@ -1,7 +1,7 @@
 # CAPSULE: product and protocol roadmap
 
-**Status:** 1.3 released; what follows is proposed by milestone, with no dates
-**Date:** 2026-08-30
+**Status:** 1.4 released; what follows is proposed by milestone, with no dates
+**Date:** 2026-12-17
 
 ## 1. Where the project is going
 
@@ -38,18 +38,19 @@ Version 0.1 was not to be sold as an anonymity network. Its concrete value was:
 
 ## 3. Overview
 
-| Milestone | Main result                                                    | Improvement                                                | Still unsolved                                       |
-| --------- | -------------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------- |
-| v0.1 ✅   | Web + CLI + temporary relay, interoperable                     | Content confidentiality, integrity and TTL                 | Anonymity, high availability, recovery               |
-| v0.1.x    | Hardening and reproducible operation                           | Fewer failures, less abuse, fewer operational leaks        | Dependence on one relay                              |
-| v0.2 ✅   | Open relay network, partial anonymisation, optional permanence | Availability, less metadata in name/size/IP                | Global correlation, network anonymity in the web app |
-| v0.3      | P2P transfer                                                   | Less central storage, local speed                          | P2P reveals IP to peers and infrastructure           |
-| v0.4      | Proximity: BLE and local Wi-Fi                                 | Exchange with no internet                                  | Proximity anonymity and perfect mobile background    |
-| v0.5 ✅   | Opt-in recovery (shipped in 1.0)                               | Fewer irreversible losses                                  | Recovery without widening the attack surface         |
-| v0.6 ✅   | Mix transport (shipped in 1.1)                                 | Metadata protection against a defined adversary            | Free low latency, or anonymity with a small network  |
-| v1.0 ✅   | Stable protocol, internal review                               | Verifiable trust for third parties                         | Absolute security; an external audit                 |
-| v1.2 ✅   | `.capsule` sites and a browser extension                       | Publishing with no registrar and no certificate            | Mix routing from the browser                         |
-| v1.3 ✅   | Bridges, offline capsules, uniform manifests                   | Reaching the network when it is blocked; working with none | A large anonymity set; a TCP tunnel                  |
+| Milestone | Main result                                                      | Improvement                                                | Still unsolved                                       |
+| --------- | ---------------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------- |
+| v0.1 ✅   | Web + CLI + temporary relay, interoperable                       | Content confidentiality, integrity and TTL                 | Anonymity, high availability, recovery               |
+| v0.1.x    | Hardening and reproducible operation                             | Fewer failures, less abuse, fewer operational leaks        | Dependence on one relay                              |
+| v0.2 ✅   | Open relay network, partial anonymisation, optional permanence   | Availability, less metadata in name/size/IP                | Global correlation, network anonymity in the web app |
+| v0.3      | P2P transfer                                                     | Less central storage, local speed                          | P2P reveals IP to peers and infrastructure           |
+| v0.4      | Proximity: BLE and local Wi-Fi                                   | Exchange with no internet                                  | Proximity anonymity and perfect mobile background    |
+| v0.5 ✅   | Opt-in recovery (shipped in 1.0)                                 | Fewer irreversible losses                                  | Recovery without widening the attack surface         |
+| v0.6 ✅   | Mix transport (shipped in 1.1)                                   | Metadata protection against a defined adversary            | Free low latency, or anonymity with a small network  |
+| v1.0 ✅   | Stable protocol, internal review                                 | Verifiable trust for third parties                         | Absolute security; an external audit                 |
+| v1.2 ✅   | `.capsule` sites and a browser extension                         | Publishing with no registrar and no certificate            | Mix routing from the browser                         |
+| v1.3 ✅   | Bridges, offline capsules, uniform manifests                     | Reaching the network when it is blocked; working with none | A large anonymity set; a TCP tunnel                  |
+| v1.4 ✅   | What a review of the whole system found, sizes padded by default | A relay that cannot be filled or turned inwards            | Independent operators; mix keys that expire          |
 
 Future labels are directional: they can be reordered if testing shows a
 different dependency. Every milestone either preserves read compatibility or

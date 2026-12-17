@@ -58,7 +58,7 @@ because a relay is a process somebody chose to run.
 | Server cannot read the content                   |   ✅    |  ~  |  ❌  |  ❌   |   ~    |  ✅   |
 | No account, no identifier                        |   ✅    | ✅  |  ❌  |  ❌   |   ❌   |  ❌   |
 | Content size hidden from the host                |   ✅    | ❌  |  ❌  |  ❌   |   ❌   |  ❌   |
-| Resists end-to-end timing correlation            |   ✅    | ❌  |  ❌  |  ❌   |   ❌   |   ~   |
+| Resists end-to-end timing correlation            |    ~    | ❌  |  ❌  |  ❌   |   ❌   |   ~   |
 | Split so no single host has enough               |   ✅    | ❌  |  ❌  |  ❌   |   ❌   |  ❌   |
 | Self-certifying site names                       |   ✅    | ✅  |  ~   |  ❌   |   ❌   |  ❌   |
 | Pages cannot phone home                          |   ✅    |  ~  |  ❌  |  ❌   |   ❌   |  ❌   |
@@ -71,7 +71,11 @@ because a relay is a process somebody chose to run.
 
 That last row is about the architecture: every packet is the same size, every
 hop holds it a random time, every node emits cover traffic, and since 1.3 every
-manifest is padded so two capsules are indistinguishable from each other.
+manifest is padded so two capsules are indistinguishable from each other. File
+sizes are rounded up to a category, so a relay sees the category and not the
+size. Timing correlation is marked `~` because the mix network needs several
+independent relays to resist it, and today there is one; splitting a file needs
+three.
 Nothing in the design caps how good it gets as people join.
 
 **What it is today is a different question**, and it is the honest weak point:
@@ -270,8 +274,7 @@ only the key can answer. Clients use it by default; nothing needs configuring.
 The hostname is that address, `68.211.136.69`, spelled so a certificate can
 exist for it: Let's Encrypt does not sign bare IPs through the ordinary flow,
 and `<ip>.sslip.io` resolves to exactly that IP and nothing else. The `/relay`
-after it is where the relay is mounted, because that host also serves another
-site, and it is part of the address.
+after it is where the relay is mounted, and it is part of the address.
 
 **Running your own is the useful thing you can do here.** The genesis relay
 sees the address, the timing and the size of everything sent through it, and
@@ -450,9 +453,16 @@ behind the name is not the same thing at all:
 
 So the publisher can turn the machine off, the page cannot run scripts or reach
 the network, nobody learns which pages you read, and the signature covers the
-bytes you are shown rather than the identity of a host. What Tor gives in return
-is a real dynamic web, sessions, forms, search, and a visitor its relays
-cannot see, which is the gap this version has not closed.
+bytes you are shown rather than the identity of a host.
+
+**An onion site can run code in your browser, and that is what makes it
+dangerous.** Sessions, forms and search need it, and it is also how Tor's own
+visitors have been unmasked: a site can serve malicious code, and a hidden
+service can be a honeypot somebody runs to identify whoever walks in. Both have
+happened, at Freedom Hosting in 2013 and Playpen in 2015. A `.capsule` page is
+static and runs nothing unless you turn scripts on for that site, and even then
+it cannot send anything out. The relay you ask does see your address, which an
+onion service's does not: see [Be anonymous](#be-anonymous).
 
 Side by side, including what each one gets wrong:
 [docs/SITES_VS_ONION.md](docs/SITES_VS_ONION.md).
@@ -526,6 +536,26 @@ The web app has the same thing as a switch beside anonymous mode, and both it
 and the CLI print how much protection the live network actually offers **before
 every mixed send**: a four-node network is called what it is rather than sold
 as anonymity. Design and limits: [docs/MIXNET.md](docs/MIXNET.md).
+
+### Be anonymous
+
+Encryption hides what you send, not where you send it from. While the network is
+this small, that part is up to how you connect. Add `--anonymous` to any of
+these:
+
+- **Through Tor**, the most complete: `--tor` in the CLI, with Tor running, or
+  the web app opened in Tor Browser. The relay sees a Tor address instead of
+  yours. Tor Browser does not open pages served from your own computer, so with
+  a local web app use the CLI.
+- **Through a VPN that keeps no logs.** The relay sees the VPN's address. The
+  VPN sees yours, so you depend on it keeping its word.
+- **From a public network, for a short time.** The relay sees the address of the
+  place. Do not sign in to your accounts there, and bear in mind cameras and
+  registration.
+
+```bash
+node apps/cli/dist/index.js --tor send ./report.pdf --anonymous
+```
 
 ### Survive a relay disappearing
 
@@ -627,7 +657,9 @@ The capsule format, relay API and capability encoding were frozen in 1.0 and
 published with [byte vectors](packages/protocol/vectors/capsule-test-vectors.json).
 1.1 added the mix network, 1.2 added `.capsule` sites, and 1.3 added bridges and
 offline capsules. Manifests gained size-class padding in 1.3, which changes
-their length on the wire but is readable in both directions.
+their length on the wire but is readable in both directions. 1.4 closes what a
+review of the whole system found, and pads file sizes by default: **anybody
+running a relay should update**. See the [changelog](CHANGELOG.md).
 
 The implementation is tested but **has not been independently audited**. The
 v1.0 security review was internal; it found and fixed two exploitable issues and

@@ -1,3 +1,10 @@
+import {
+  CAPSULE_REPOSITORY,
+  CAPSULE_VERSION,
+  DEFAULT_SEEDS,
+  parseSeedRefs,
+} from "@capsule/protocol";
+
 /**
  * The page behind `/realtime`.
  *
@@ -8,7 +15,40 @@
 
 export const REALTIME_POLL_MS = 2000;
 
-export const REALTIME_PAGE = `<!doctype html>
+const ENTITIES: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/gu, (character) => ENTITIES[character] ?? "");
+}
+
+/**
+ * Whether this is the relay new installs start from.
+ *
+ * Read from the identifier the software pins, which follows from the relay's
+ * key, and never from the name an operator typed in: anybody can call theirs
+ * "genesis". What a page says about itself still proves nothing, which is why
+ * the identifier is printed in full, to be compared with the one in the
+ * repository. Clients do not rely on either, they make the relay sign.
+ */
+function isGenesis(relayId: string): boolean {
+  return parseSeedRefs(DEFAULT_SEEDS).some((seed) => seed.relayId === relayId);
+}
+
+export interface RealtimePageRelay {
+  relayId: string;
+  nickname?: string | undefined;
+}
+
+export function realtimePage(relay: RealtimePageRelay): string {
+  const genesis = isGenesis(relay.relayId);
+  const name = relay.nickname ? escapeHtml(relay.nickname) : "CAPSULE relay";
+  return `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
@@ -28,6 +68,13 @@ export const REALTIME_PAGE = `<!doctype html>
         font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
       }
       main { width: 100%; max-width: 34rem; text-align: center; padding-top: 1rem }
+      .who { margin-bottom: 1.5rem }
+      .who h1 { margin: 0; font-size: 1.35rem; font-weight: 650; letter-spacing: -.01em }
+      .who p { margin: .35rem 0 0; font-size: .78rem; color: var(--muted) }
+      .badge { display: inline-block; margin-bottom: .6rem; padding: .2rem .7rem; border-radius: 99px; background: var(--ink); color: var(--bg); font-size: .72rem; font-weight: 650 }
+      .id { display: block; margin-top: .3rem; font: .74rem/1.5 ui-monospace, Consolas, monospace; color: var(--ink); overflow-wrap: anywhere; user-select: all }
+      .about { margin: 1rem 0 0; font-size: .78rem; color: var(--muted) }
+      .about a { color: inherit }
       .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem }
       .card { padding: 1.75rem 1rem; border: 1px solid var(--line); border-radius: 1.15rem; background: var(--card) }
       .n { font-size: clamp(2.6rem, 12vw, 3.6rem); font-weight: 300; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.03em }
@@ -45,6 +92,14 @@ export const REALTIME_PAGE = `<!doctype html>
   </head>
   <body>
     <main>
+      <header class="who">
+        ${genesis ? '<span class="badge">Genesis relay</span>' : ""}
+        <h1>${name}</h1>
+        <p>
+          Relay identifier
+          <code class="id">${escapeHtml(relay.relayId)}</code>
+        </p>
+      </header>
       <div class="pair">
         <div class="card">
           <div class="n" id="clients"><span class="dot" aria-hidden="true"></span>&ndash;</div>
@@ -69,6 +124,10 @@ export const REALTIME_PAGE = `<!doctype html>
         next.
       </p>
       <p class="since" id="since"></p>
+      <p class="about">
+        CAPSULE v${CAPSULE_VERSION} &middot;
+        <a href="${CAPSULE_REPOSITORY}" rel="noreferrer noopener">source code</a>
+      </p>
     </main>
     <script>
       (function () {
@@ -117,3 +176,4 @@ export const REALTIME_PAGE = `<!doctype html>
   </body>
 </html>
 `;
+}

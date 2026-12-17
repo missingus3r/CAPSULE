@@ -1,6 +1,6 @@
 import { startLanBeacon, localAddresses } from "@capsule/lan";
 import { loadRelayConfig } from "./config.js";
-import { buildRelayServer } from "./server.js";
+import { RELAY_SOFTWARE, buildRelayServer } from "./server.js";
 
 const config = loadRelayConfig();
 const app = await buildRelayServer(config, {
@@ -52,7 +52,7 @@ try {
       beacon = startLanBeacon({
         relayId: app.capsuleIdentity.relayId,
         url: `http://${host}:${port}`,
-        software: "capsule-relay/1.3.0",
+        software: RELAY_SOFTWARE,
         sites: config.sitesEnabled,
         mix: config.mixEnabled,
       });

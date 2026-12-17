@@ -53,7 +53,7 @@ export const pt: Messages = {
   "mix.unavailable":
     "Nenhum relay ao alcance encaminha para outros. Suba um com CAPSULE_MIX_ENABLED=true.",
   "mix.verdict.single-node":
-    "{mixes} mix de {operators} operador aparente, {hops} saltos por lado. Isto não é anonimato: com um só nó, esse nó vê as duas pontas.",
+    "{mixes} mix de {operators} operador aparente, {hops} saltos por lado. Isto não é anonimato: com um só nó, esse nó vê as duas pontas. Veja «Como ser anônimo» nesta página.",
   "mix.verdict.minimal":
     "{mixes} mixes de {operators} operadores aparentes, {hops} saltos por lado. Basta para que o relay que guarda não veja você, e para nada além disso.",
   "mix.verdict.small":
@@ -156,7 +156,22 @@ export const pt: Messages = {
   "privacy.step3.detail": "Quem o tiver pode baixar e decifrar.",
   "privacy.details.summary": "O que ainda pode ser visto",
   "privacy.details.body":
-    "O relay vê o seu endereço IP no momento da conexão, embora não o guarde. O modo anônimo remove os metadados do arquivo, esconde o nome e preenche o tamanho até uma categoria, mas não esconde o seu endereço. O roteamento por mixes esconde: o pedido viaja por vários relays e aquele que guarda a cápsula nunca sabe quem pediu. Nenhum dos dois esconde que você usa CAPSULE: para isso a CLI tem {flag}. A cifragem não protege um dispositivo infectado nem impede que quem recebe guarde uma cópia.",
+    "O relay vê o seu endereço IP no momento da conexão, embora não o guarde. O modo anônimo remove os metadados do arquivo, esconde o nome e preenche o tamanho até uma categoria, mas não esconde o seu endereço. O roteamento por mixes só esconde quando há vários relays de donos diferentes. A cifragem não protege um dispositivo infectado nem impede que quem recebe guarde uma cópia.",
+
+  "privacy.anonymous.summary": "Como ser anônimo",
+  "privacy.anonymous.body":
+    "Ative o modo anônimo e escolha de onde você se conecta, porque é isso que mostra o seu endereço:",
+  "privacy.anonymous.tor.title": "Com Tor, o mais completo",
+  "privacy.anonymous.tor.detail":
+    "Abra esta página no Tor Browser, ou use a CLI com {flag}. O relay vê um endereço do Tor, não o seu. O Tor Browser não abre páginas que rodam no seu próprio computador: nesse caso, use a CLI.",
+  "privacy.anonymous.vpn.title":
+    "Sem Tor, com uma VPN que não guarde registros",
+  "privacy.anonymous.vpn.detail":
+    "O relay vê o endereço da VPN. A VPN vê o seu, então você depende de que ela cumpra.",
+  "privacy.anonymous.public.title":
+    "Sem Tor, de uma rede pública e por pouco tempo",
+  "privacy.anonymous.public.detail":
+    "O relay vê o endereço do lugar. Não entre nas suas contas ali, e lembre que o lugar pode ter câmeras ou pedir os seus dados.",
 
   "mode.publish": "Publicar",
   "conn.checking": "Procurando um relay…",

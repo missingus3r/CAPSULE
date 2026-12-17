@@ -6,6 +6,8 @@ what stopped being true. The format follows
 
 ## [Unreleased]
 
+## [1.4.0]: 2026-12-17
+
 ### Security
 
 From a review of the whole system. Anybody running a relay should update.
@@ -39,6 +41,15 @@ From a review of the whole system. Anybody running a relay should update.
   Uploads now go out at a size class; `--no-pad` in the CLI and
   `padding: false` in the SDK turn it off. A file that only fits a relay's limit
   without padding is sent without it, and the report says so.
+- **The app and the documents say how to be anonymous**, instead of only saying
+  that CAPSULE does not make you so: through Tor, through a VPN that keeps no
+  logs, or from a public network for a short time, with what each one leaves
+  exposed.
+- **The relay's `/realtime` page says which relay it is**: its name, its full
+  identifier, the version it runs and a link to the source. The genesis relay
+  is marked by its identifier rather than by the name it gives itself.
+- **The app shows its version**, at the foot of the page. What a relay
+  announces, what the CLI prints and what the app shows come from one place.
 - **The request log names the route, not the path.** A path names the capsule,
   the site or the mailbox somebody asked for.
 - **A relay behind a reverse proxy can tell its senders apart.** Without

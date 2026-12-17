@@ -26,7 +26,7 @@ import {
   readPresenceRecord,
   writePresenceRecord,
 } from "./presence.js";
-import { REALTIME_PAGE } from "./realtime-page.js";
+import { realtimePage } from "./realtime-page.js";
 import { SenderQuota } from "./quota.js";
 import { SiteReplicator } from "./replication.js";
 import { SiteDirectory } from "./sites.js";
@@ -45,6 +45,7 @@ import {
   type MixResponse,
 } from "@capsule/mixnet";
 import {
+  CAPSULE_VERSION,
   RELAY_CHALLENGE_CONTEXT,
   encodeBridgeLine,
   randomBridgeKey,
@@ -53,7 +54,7 @@ import {
 } from "@capsule/protocol";
 
 const RELAY_API_VERSION = 1;
-const RELAY_SOFTWARE = "capsule-relay/1.3.0";
+export const RELAY_SOFTWARE = `capsule-relay/${CAPSULE_VERSION}`;
 const SUPPORTED_PROTOCOL_VERSIONS = [1, 2, 3];
 const IP_SALT_ROTATION_MS = 60 * 60_000;
 /**
@@ -620,11 +621,15 @@ export async function buildRelayServer(
    * all, can see whether a relay is carrying traffic without installing
    * something or parsing JSON.
    */
+  const statusPage = realtimePage({
+    relayId: identity.relayId,
+    nickname: config.nickname,
+  });
   app.get("/realtime", async (_request, reply) => {
     reply.header("content-type", "text/html; charset=utf-8");
     // Nothing here is worth caching for even a second; the point is the now.
     reply.header("cache-control", "no-store");
-    return REALTIME_PAGE;
+    return statusPage;
   });
 
   app.get("/v1/config", async () => ({

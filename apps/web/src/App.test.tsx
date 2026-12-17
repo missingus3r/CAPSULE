@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CAPSULE_VERSION } from "@capsule/protocol";
 import App from "./App";
 import { I18nProvider } from "./i18n";
 
@@ -109,6 +110,22 @@ describe("App copy", () => {
     expect(
       screen.getByText(/No relay in reach forwards for others/),
     ).toBeInTheDocument();
+  });
+
+  it("shows which version this is", () => {
+    renderApp();
+    expect(screen.getByRole("contentinfo")).toHaveTextContent(
+      `v${CAPSULE_VERSION}`,
+    );
+  });
+
+  it("says how to be anonymous, with Tor and without it", () => {
+    renderApp();
+    const section = screen.getByText("How to be anonymous").closest("details");
+    expect(section).toHaveTextContent(/Tor Browser/u);
+    expect(section).toHaveTextContent("--tor");
+    expect(section).toHaveTextContent(/VPN that keeps no logs/iu);
+    expect(section).toHaveTextContent(/public network/iu);
   });
 
   it("keeps the copy the reader was asked to lose out of the page", () => {
