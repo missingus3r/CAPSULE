@@ -319,7 +319,71 @@ describe("PDF anonymisation", () => {
     // Blanking preserves every byte offset, so the cross-reference table and
     // the object lengths in the file stay correct.
     expect(result.bytes.byteLength).toBe(pdf.byteLength);
+    // The trailer names an object that is not in the open anywhere.
     expect(result.remaining.join(" ")).toContain("/Info");
+  });
+
+  const info = (dictionary: string, rest = "") =>
+    text(
+      `%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n` +
+        `2 0 obj\n${dictionary}\nendobj\n${rest}` +
+        `trailer\n<< /Root 1 0 R /Info 2 0 R >>\n%%EOF`,
+    );
+
+  it("blanks the author, program and dates without moving a byte", () => {
+    const pdf = info(
+      String.raw`<< /Author (Ana \(Pereira\) (Lic.) \\) /Title <416E61>` +
+        ` /Company (Estudio >> Pereira) /Trapped /False` +
+        ` /CreationDate (D:20260102) >>`,
+    );
+    const result = scrubFileMetadata(pdf);
+    const cleaned = decode(result.bytes);
+
+    for (const trace of ["Ana", "Pereira", "Lic", "416E61", "20260102"]) {
+      expect(cleaned).not.toContain(trace);
+    }
+    expect(cleaned).toContain("/Trapped /False");
+    expect(cleaned).toContain("/Root 1 0 R /Info 2 0 R");
+    expect(result.bytes.byteLength).toBe(pdf.byteLength);
+    expect(result.removed.join(" ")).toContain("/Info");
+    expect(result.remaining).toEqual([]);
+  });
+
+  it("blanks every revision an edited file still carries", () => {
+    const pdf = concat([
+      info("<< /Author (Ana Pereira) >>"),
+      text("\n2 0 obj\n<< /Author (Beto Suarez) >>\nendobj\n"),
+      text("trailer\n<< /Root 1 0 R /Info 2 0 R /Prev 9 >>\n%%EOF"),
+    ]);
+    const cleaned = decode(scrubFileMetadata(pdf).bytes);
+    expect(cleaned).not.toContain("Ana");
+    expect(cleaned).not.toContain("Beto");
+  });
+
+  it.each([
+    ["a value kept in another object", "<< /Author 7 0 R >>", ""],
+    ["a dictionary it cannot read", "<< /Author (Ana Pereira >>", ""],
+    ["an object that is not what it should be", "<< /Type /Page >>", ""],
+    [
+      "an encrypted file",
+      "<< /Author (Ana Pereira) >>",
+      "trailer\n<< /Encrypt 5 0 R >>\n",
+    ],
+  ])("leaves %s alone and says so", (_name, dictionary, rest) => {
+    const pdf = info(dictionary, rest);
+    const result = scrubFileMetadata(pdf);
+    expect(result.bytes).toEqual(pdf);
+    expect(result.remaining.join(" ")).toContain("/Info");
+  });
+
+  it("does not touch a signed file, which would break the signature", () => {
+    const pdf = info(
+      "<< /Author (Ana Pereira) >>",
+      "3 0 obj\n<< /Type /Sig /ByteRange [0 10 20 30] >>\nendobj\n",
+    );
+    const result = scrubFileMetadata(pdf);
+    expect(result.bytes).toEqual(pdf);
+    expect(result.remaining.join(" ")).toContain("firma");
   });
 });
 

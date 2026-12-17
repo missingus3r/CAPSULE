@@ -643,11 +643,120 @@ function scrubZip(bytes: Uint8Array): ScrubResult {
  * other byte. That lets us blank them without touching the cross-reference
  * table, which is what makes editing a PDF risky.
  *
- * The `/Info` dictionary cannot be neutralised the same way — it may live
- * inside a compressed object stream — so its presence is reported instead of
- * being silently ignored.
+ * The `/Info` dictionary gets the same treatment: the text of its values is
+ * overwritten with spaces, so every offset in the file stays right. What cannot
+ * be done that way is left alone and reported: a dictionary inside a compressed
+ * object stream, an encrypted file, or one that does not read as it should. A
+ * signed file is not touched at all, because any change breaks the signature
+ * and the signature names its author anyway.
  */
+const PDF_INFO = "diccionario /Info (autor, programa, fechas)";
+
+/** Where the text of each value in a dictionary is, or nothing if unsure. */
+function pdfStringRanges(
+  source: string,
+  start: number,
+): Array<{ from: number; to: number; hex: boolean }> | undefined {
+  const ranges: Array<{ from: number; to: number; hex: boolean }> = [];
+  const limit = Math.min(source.length, start + 65_536);
+  let names = "";
+  let depth = 0;
+  let at = start;
+  while (at < limit) {
+    const pair = source.slice(at, at + 2);
+    const character = source[at] as string;
+    if (pair === "<<" || pair === ">>") {
+      depth += pair === "<<" ? 1 : -1;
+      at += 2;
+      if (depth > 0) continue;
+      // A stream, a typed object, or a value stored elsewhere is not a
+      // dictionary whose text is all here.
+      return /^\s*endobj/u.test(source.slice(at, at + 64)) &&
+        !/\/Type(?![A-Za-z])|\d\s+\d+\s+R(?![A-Za-z])/u.test(names)
+        ? ranges
+        : undefined;
+    }
+    if (depth === 0) {
+      if (!/\s/u.test(character)) return undefined;
+      at += 1;
+    } else if (character === "(") {
+      const from = at + 1;
+      let nested = 1;
+      for (at = from; at < limit && nested > 0; at += 1) {
+        if (source[at] === "\\") at += 1;
+        else if (source[at] === "(") nested += 1;
+        else if (source[at] === ")") nested -= 1;
+      }
+      if (nested > 0) return undefined;
+      ranges.push({ from, to: at - 1, hex: false });
+      names += " ";
+    } else if (character === "<") {
+      const to = source.indexOf(">", at);
+      if (to === -1 || !/^[\s0-9A-Fa-f]*$/u.test(source.slice(at + 1, to))) {
+        return undefined;
+      }
+      ranges.push({ from: at + 1, to, hex: true });
+      names += " ";
+      at = to + 1;
+    } else if (character === "%") {
+      // A comment can hide anything, including the end of the dictionary.
+      return undefined;
+    } else {
+      names += character;
+      at += 1;
+    }
+  }
+  return undefined;
+}
+
+/** Blanks every `/Info` dictionary in place. False when something is left. */
+function blankPdfInfo(source: string, output: Uint8Array): boolean {
+  const references = new Set(
+    [...source.matchAll(/\/Info\s+(\d{1,10})\s+(\d{1,5})\s+R/gu)].map(
+      (match) => `${match[1]} ${match[2]}`,
+    ),
+  );
+  const found: ReturnType<typeof pdfStringRanges>[] = [];
+  for (const reference of references) {
+    const [number, generation] = reference.split(" ");
+    const objects = [
+      ...source.matchAll(
+        new RegExp(`(?<![0-9])${number}\\s+${generation}\\s+obj`, "gu"),
+      ),
+    ];
+    if (objects.length === 0) return false;
+    for (const object of objects) {
+      found.push(pdfStringRanges(source, object.index + object[0].length));
+    }
+  }
+  if (references.size === 0 || found.includes(undefined)) return false;
+
+  for (const { from, to, hex } of found.flatMap((ranges) => ranges ?? [])) {
+    for (let at = from; at < to; at += 1) {
+      // `20` is a space in hexadecimal; an odd digit out reads as `20` too.
+      output[at] = hex ? ((at - from) % 2 === 0 ? 0x32 : 0x30) : 0x20;
+    }
+  }
+  // An older revision can keep its own copy in a compressed stream.
+  return !(source.includes("/ObjStm") && source.split("%%EOF").length > 2);
+}
+
 function scrubPdf(bytes: Uint8Array): ScrubResult {
+  // One character per byte, so positions in the text are positions in the file.
+  const source = new TextDecoder("latin1").decode(bytes);
+  if (/\/ByteRange\s*\[/u.test(source)) {
+    return {
+      bytes,
+      removed: [],
+      remaining: [
+        "todo, porque el PDF tiene una firma digital que cualquier cambio invalida, y la firma ya dice de quién es",
+        ...(source.includes("/Info") ? [PDF_INFO] : []),
+      ],
+      supported: true,
+      format: "pdf",
+    };
+  }
+
   const output = bytes.slice();
   const removed = new Set<string>();
   const remaining = new Set<string>();
@@ -683,10 +792,12 @@ function scrubPdf(bytes: Uint8Array): ScrubResult {
     cursor = packetEnd + end.length;
   }
 
-  if (indexOf(textEncoder.encode("/Info"), 0) !== -1) {
-    remaining.add(
-      "diccionario /Info (autor, programa, fechas): requiere una herramienta de PDF",
-    );
+  if (source.includes("/Info")) {
+    const before = output.slice();
+    const complete =
+      !source.includes("/Encrypt") && blankPdfInfo(source, output);
+    if (output.some((value, at) => value !== before[at])) removed.add(PDF_INFO);
+    if (!complete) remaining.add(PDF_INFO);
   }
 
   return {

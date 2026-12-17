@@ -7,9 +7,8 @@ import {
   verify,
   type KeyObject,
 } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { generateMixKeyPair, mixKeyPairFromScalar } from "@capsule/mixnet";
 
 /**
  * Every relay owns an Ed25519 keypair generated the first time it starts.
@@ -24,19 +23,16 @@ const SPKI_ED25519_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 export interface RelayIdentity {
   relayId: string;
   publicKey: string;
-  /** Curve25519 key the relay uses as a mix node, base64url encoded. */
-  mixPublicKey: string;
-  mixPrivateKey: Uint8Array;
   sign(message: string): string;
 }
 
 interface StoredIdentity {
-  /** Version 2 added the mix keypair. */
   schemaVersion: 1 | 2;
   createdAt: string;
   relayId: string;
   publicKey: string;
   privateKey: string;
+  /** Written before 1.5, when a relay had one mix key for life. */
   mixPrivateKey?: string;
 }
 
@@ -161,10 +157,9 @@ function isStoredIdentity(value: unknown): value is StoredIdentity {
 /**
  * Loads the relay identity, generating and persisting one when absent.
  *
- * A relay holds two keys for two different jobs: an Ed25519 key that signs who
- * it is, and a Curve25519 key that lets it act as a mix node. An identity
- * written before the mix layer existed gains one on first load, keeping the
- * relay's name in the network unchanged.
+ * This is the Ed25519 key that signs who the relay is, and it is for life: the
+ * relay's name in the network is its digest. The keys it opens mix packets
+ * with are the opposite, they expire, and live in `mix-keys.ts`.
  */
 export async function loadRelayIdentity(
   storageDir: string,
@@ -210,14 +205,6 @@ export async function loadRelayIdentity(
     rewrite = true;
   }
 
-  if (!stored.mixPrivateKey) {
-    stored.mixPrivateKey = Buffer.from(
-      generateMixKeyPair().privateKey,
-    ).toString("base64url");
-    stored.schemaVersion = 2;
-    rewrite = true;
-  }
-
   if (rewrite) {
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });
     await writeFile(
@@ -228,15 +215,9 @@ export async function loadRelayIdentity(
     );
   }
 
-  const mix = mixKeyPairFromScalar(
-    new Uint8Array(Buffer.from(stored.mixPrivateKey, "base64url")),
-  );
-
   return {
     relayId: stored.relayId,
     publicKey: stored.publicKey,
-    mixPublicKey: Buffer.from(mix.publicKey).toString("base64url"),
-    mixPrivateKey: mix.privateKey,
     sign: (message) =>
       sign(null, Buffer.from(message, "utf8"), signingKey).toString(
         "base64url",
@@ -250,4 +231,35 @@ function privateKeyFrom(privateKeyBase64: string): KeyObject {
     format: "der",
     type: "pkcs8",
   });
+}
+
+async function readStored(path: string): Promise<StoredIdentity | undefined> {
+  try {
+    const parsed: unknown = JSON.parse(await readFile(path, "utf8"));
+    return isStoredIdentity(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The mix key an older version kept for life, if there is one. */
+export async function readPermanentMixKey(
+  storageDir: string,
+): Promise<Uint8Array | undefined> {
+  const stored = await readStored(join(storageDir, "identity.json"));
+  if (!stored?.mixPrivateKey) return undefined;
+  const key = Buffer.from(stored.mixPrivateKey, "base64url");
+  return key.length === 32 ? new Uint8Array(key) : undefined;
+}
+
+/** Forgets it, once it has been taken over as one that expires. */
+export async function dropPermanentMixKey(storageDir: string): Promise<void> {
+  const path = join(storageDir, "identity.json");
+  const stored = await readStored(path);
+  if (!stored?.mixPrivateKey) return;
+  delete stored.mixPrivateKey;
+  // Through a temporary file: this one holds the relay's name for life.
+  const temporary = `${path}.tmp`;
+  await writeFile(temporary, `${JSON.stringify(stored)}\n`, { mode: 0o600 });
+  await rename(temporary, path);
 }

@@ -592,7 +592,7 @@ node apps/cli/dist/index.js combine "capsule-share:…" "capsule-share:…"
 ### Anonymisation, one switch at a time
 
 The size is hidden unless you pass `--no-pad`. `--scrub` removes embedded metadata (EXIF and GPS from
-JPEG, text chunks from PNG, XMP from PDF, author and company from Office files,
+JPEG, text chunks from PNG, author and dates from PDF, author and company from Office files,
 and it _reports_ what it could not remove instead of silently skipping it),
 `--hide-name` replaces the filename and mime type, `--jitter <ms>` spaces the
 uploads. `--anonymous` turns on all of them.
@@ -658,8 +658,9 @@ published with [byte vectors](packages/protocol/vectors/capsule-test-vectors.jso
 1.1 added the mix network, 1.2 added `.capsule` sites, and 1.3 added bridges and
 offline capsules. Manifests gained size-class padding in 1.3, which changes
 their length on the wire but is readable in both directions. 1.4 closes what a
-review of the whole system found, and pads file sizes by default: **anybody
-running a relay should update**. See the [changelog](CHANGELOG.md).
+review of the whole system found, and pads file sizes by default; 1.5 closes most
+of what that review had left open, starting with mix keys that expire. **Anybody
+running a relay should update.** See the [changelog](CHANGELOG.md).
 
 The implementation is tested but **has not been independently audited**. The
 v1.0 security review was internal; it found and fixed two exploitable issues and

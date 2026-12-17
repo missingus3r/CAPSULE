@@ -6,6 +6,7 @@ import {
 import type { RelayInfo, RelayPublicConfig } from "@capsule/sdk";
 import {
   MixClient,
+  MixEntry,
   MixRelayTransport,
   type MixDirectoryNode,
 } from "./client.js";
@@ -145,6 +146,7 @@ export function buildMixNetwork(options: MixNetworkOptions): MixNetwork {
     nodes: [...byUrl.values()],
     provider,
     pathLength: requested,
+    entry: new MixEntry(),
     ...(options.meanDelayMs !== undefined
       ? { meanDelayMs: options.meanDelayMs }
       : {}),

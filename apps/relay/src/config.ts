@@ -81,12 +81,23 @@ export interface RelayConfig {
   mixMaxDelayMs: number;
   /** Mean of the exponential delay this node picks for its own cover traffic. */
   mixMeanDelayMs: number;
-  /** How long a packet identifier is remembered so it cannot be replayed. */
+  /**
+   * The least a packet is remembered so it cannot be replayed. It normally is
+   * for as long as this relay can open it; a flood cannot shorten it below this.
+   */
   mixReplayWindowMs: number;
   mixMailboxDepth: number;
   mixMailboxTtlMs: number;
   mixSendTimeoutMs: number;
-  /** How often this node sends a packet to itself. Zero turns cover off. */
+  /**
+   * How long a mix key is used, and then kept to open what was on its way,
+   * before it is destroyed.
+   */
+  mixKeyLifetimeMs?: number;
+  /**
+   * How often this node sends a packet to itself, on average: each wait is
+   * drawn at random. Zero turns cover off.
+   */
   mixCoverIntervalMs: number;
   /** Hops in a path this node builds for its own loops. */
   mixPathLength: number;
@@ -151,6 +162,7 @@ export const DEFAULTS = {
   mixMaxDelayMs: 5 * 60_000,
   mixMeanDelayMs: 5_000,
   mixReplayWindowMs: 60 * 60_000,
+  mixKeyLifetimeMs: 24 * 60 * 60_000,
   mixMailboxDepth: 256,
   mixMailboxTtlMs: 60 * 60_000,
   mixSendTimeoutMs: 15_000,
@@ -515,6 +527,14 @@ export function loadRelayConfig(
       environment,
       "CAPSULE_MIX_REPLAY_WINDOW_MS",
       DEFAULTS.mixReplayWindowMs,
+    ),
+    // Below an hour the other relays may not have learned a key by the time it
+    // is in use, and their packets for it would be dropped.
+    mixKeyLifetimeMs: integerFromEnvironment(
+      environment,
+      "CAPSULE_MIX_KEY_LIFETIME_MS",
+      DEFAULTS.mixKeyLifetimeMs,
+      { minimum: 60 * 60_000 },
     ),
     mixMailboxDepth: integerFromEnvironment(
       environment,

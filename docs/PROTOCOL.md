@@ -588,7 +588,8 @@ accepts the equivalent list with `deleteToken`:
 
 A relay is any host that answers `/v1/info`. There is no registration and no
 authority; the identity is an Ed25519 key the relay generates at startup and
-stores in `identity.json` inside its data directory.
+stores in `identity.json` inside its data directory. That key is for life. The
+Curve25519 keys it opens mix packets with are not: see §16.7.
 
 `relayId = base64url(SHA-256(raw public key))`
 
@@ -605,6 +606,7 @@ stores in `identity.json` inside its data directory.
   "nickname": "the club relay",
   "persistentCapsules": true,
   "mixPublicKey": "…",
+  "mixNextPublicKey": "…",
   "mixEnabled": true,
   "limits": {
     "maxCapsuleBytes": 0,
@@ -875,8 +877,9 @@ capsule-recovery:<base64url(JSON)>
 ```json
 {
   "version": 1,
-  "kdf": "pbkdf2-sha256",
-  "iterations": 600000,
+  "kdf": "argon2id",
+  "iterations": 3,
+  "memoryKiB": 65536,
   "salt": "<base64url, 16 bytes>",
   "nonce": "<base64url, 12 bytes>",
   "ciphertext": "<base64url>",
@@ -884,14 +887,18 @@ capsule-recovery:<base64url(JSON)>
 }
 ```
 
-- Key: PBKDF2-HMAC-SHA-256 over the NFKC-normalised passphrase, with the
-  document's `salt` and `iterations`, into an AES-256-GCM key.
-- AAD: `CAPSULE/recovery/v1/<kdf>/<iterations>/<salt>`. It binds the parameters
-  to the ciphertext, so lowering `iterations` in a stored blob does not open it.
-- Minimum accepted: 100,000 iterations. PBKDF2 is the only thing Web Crypto
-  offers everywhere; it is weaker than Argon2id against a GPU, and the `kdf`
-  field exists so a memory-hard function can be added without breaking what is
-  already published.
+The passphrase is normalised to NFKC and encoded as UTF-8. The derived 32 bytes
+are an AES-256-GCM key. The AAD binds the cost to the ciphertext, so lowering it
+in a stored blob does not open it.
+
+| `kdf`           | Since | Derivation                                                        | AAD                                                            | Accepted                                     |
+| --------------- | ----- | ----------------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------- |
+| `argon2id`      | 1.5   | Argon2id v1.3, one lane, `memoryKiB` and `iterations`             | `CAPSULE/recovery/v1/argon2id/<memoryKiB>/<iterations>/<salt>` | 19,456 to 262,144 KiB and 2 to 10 iterations |
+| `pbkdf2-sha256` | 1.0   | PBKDF2-HMAC-SHA-256 with `iterations`; `memoryKiB` MUST be absent | `CAPSULE/recovery/v1/pbkdf2-sha256/<iterations>/<salt>`        | 100,000 to 10,000,000 iterations             |
+
+New blobs use Argon2id. A reader MUST still accept PBKDF2, and MUST refuse a cost
+outside the range **before** deriving: the upper bound is what stops a blob from
+taking the memory of whoever tries to open it.
 
 ### 14.2 Split into shares
 
@@ -1046,7 +1053,19 @@ needed no version bump.
   `PACKET_BYTES` bytes. Always answers `202`.
 - `GET /v1/mix/mailbox/<32 hex characters of token>` returns
   `{ version, messages: [base64url] }` and empties the mailbox.
-- `GET /v1/info` includes `mixEnabled` and, where applicable, `mixPublicKey`.
+- `GET /v1/info` includes `mixEnabled` and, where applicable, `mixPublicKey` and,
+  since 1.5, `mixNextPublicKey`.
+
+A relay's mix key has a lifetime, a day by default. `mixPublicKey` is the one to
+build paths with. `mixNextPublicKey` replaces it when that lifetime ends, and is
+published from the start of it so that other relays can route to it in time: a
+relay drops a packet that names a node it has not heard of. A relay MUST open
+packets for its current key and the one before, SHOULD open them for the next,
+and MUST destroy a key one lifetime after it stopped being the current one. It
+MUST refuse a repeated packet for as long as it holds the key that opens it. A
+relay SHOULD route to the current, next and previous key of every relay it
+knows. A client may ignore `mixNextPublicKey`, and one that does not know it
+works as before.
 
 These two endpoints carry their own rate limit: mix traffic and mailbox polling
 look nothing like API traffic, and counting them together takes the network out

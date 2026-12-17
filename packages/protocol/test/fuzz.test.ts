@@ -23,6 +23,17 @@ import {
  * printed in the assertion, not a coin flip that vanishes on the next run.
  */
 
+/**
+ * Which seeds to run. The same ones every time by default, so a failure here
+ * is a failure everywhere; the scheduled run starts somewhere new and goes on
+ * for longer. A failure prints its seed, and `CAPSULE_FUZZ_SEED` brings it back.
+ */
+function seeds(count: number): number[] {
+  const first = Number(process.env.CAPSULE_FUZZ_SEED ?? 1);
+  const rounds = Number(process.env.CAPSULE_FUZZ_ROUNDS ?? 1);
+  return Array.from({ length: count * rounds }, (_, index) => first + index);
+}
+
 function makeRandom(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
@@ -89,7 +100,7 @@ describe("parser fuzzing", () => {
     const encoded = `capsule=${toBase64Url(
       new TextEncoder().encode(JSON.stringify(VALID_SHARE_CAPABILITY)),
     )}`;
-    for (let seed = 1; seed <= 400; seed += 1) {
+    for (const seed of seeds(400)) {
       const random = makeRandom(seed);
       const fragment = mutate(random, encoded);
       expectClosedFailure(seed, () => {
@@ -102,7 +113,7 @@ describe("parser fuzzing", () => {
   });
 
   it("never breaks on random bytes offered as a fragment", () => {
-    for (let seed = 1; seed <= 300; seed += 1) {
+    for (const seed of seeds(300)) {
       const random = makeRandom(seed * 7919);
       const noise = toBase64Url(
         randomBytes(random, 1 + Math.floor(random() * 200)),
@@ -191,7 +202,7 @@ describe("parser fuzzing", () => {
   });
 
   it("never breaks reconstructing from malformed shard sets", () => {
-    for (let seed = 1; seed <= 200; seed += 1) {
+    for (const seed of seeds(200)) {
       const random = makeRandom(seed * 104_729);
       const k = 2 + Math.floor(random() * 3);
       const n = k + 1 + Math.floor(random() * 3);
@@ -206,7 +217,7 @@ describe("parser fuzzing", () => {
   });
 
   it("never breaks combining unrelated shares", () => {
-    for (let seed = 1; seed <= 100; seed += 1) {
+    for (const seed of seeds(100)) {
       const random = makeRandom(seed * 31_337);
       const shares = Array.from(
         { length: 1 + Math.floor(random() * 4) },

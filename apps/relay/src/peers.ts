@@ -56,6 +56,9 @@ export interface PeerRecord {
   publicKey: string;
   /** Curve25519 key this relay uses as a mix node, when it runs one. */
   mixPublicKey?: string;
+  /** The one it will use next, and the one it used before this. */
+  mixNextPublicKey?: string;
+  mixPreviousPublicKey?: string;
   nickname?: string;
   firstSeenAt: string;
   lastSeenAt: string;
@@ -128,10 +131,9 @@ function tryParseOrigin(value: string): URL | undefined {
  * one we would not have dialled directly. A name is the last way left to reach
  * an internal service once the literals are covered.
  *
- * A name could still be re-resolved to a different address between this check
- * and the request. Closing that window needs the connection pinned to the
- * address we checked, which the platform's fetch does not expose; the residual
- * risk is recorded in the threat model rather than hidden here.
+ * A name can be re-resolved to a different address between this check and the
+ * request, so this one only saves a connection that would be refused: the one
+ * that decides is made on the address being dialled, in `outbound.ts`.
  */
 async function resolvesToPublicAddress(
   value: string,
@@ -193,7 +195,9 @@ export class PeerDirectory {
     options: PeerDirectoryOptions = {},
   ) {
     this.path = join(config.storageDir, "peers.json");
-    this.request = outboundFetch(options.fetchImpl);
+    this.request = outboundFetch(options.fetchImpl, {
+      allowPrivate: config.allowPrivatePeers,
+    });
     this.log = options.log ?? (() => undefined);
   }
 
@@ -216,6 +220,12 @@ export class PeerDirectory {
               relayId: peer.relayId,
               publicKey: peer.publicKey,
               ...(peer.mixPublicKey ? { mixPublicKey: peer.mixPublicKey } : {}),
+              ...(peer.mixNextPublicKey
+                ? { mixNextPublicKey: peer.mixNextPublicKey }
+                : {}),
+              ...(peer.mixPreviousPublicKey
+                ? { mixPreviousPublicKey: peer.mixPreviousPublicKey }
+                : {}),
               ...(peer.nickname ? { nickname: peer.nickname } : {}),
               firstSeenAt: peer.firstSeenAt ?? nowIso(),
               lastSeenAt: peer.lastSeenAt ?? nowIso(),
@@ -253,6 +263,32 @@ export class PeerDirectory {
       nodes.push({ nodeId: nodeIdFor(publicKey), url: peer.url, publicKey });
     }
     return nodes;
+  }
+
+  /**
+   * Where a packet for this node goes, whichever of the relay's keys it names:
+   * the sender may have read the directory before or after we last did.
+   */
+  findMixNode(
+    nodeId: Uint8Array,
+  ): { nodeId: Uint8Array; url: string; publicKey: Uint8Array } | undefined {
+    const wanted = Buffer.from(nodeId).toString("hex");
+    for (const peer of this.peers.values()) {
+      for (const text of [
+        peer.mixPublicKey,
+        peer.mixNextPublicKey,
+        peer.mixPreviousPublicKey,
+      ]) {
+        if (!text) continue;
+        const publicKey = new Uint8Array(Buffer.from(text, "base64url"));
+        if (publicKey.byteLength !== 32) continue;
+        const id = nodeIdFor(publicKey);
+        if (Buffer.from(id).toString("hex") === wanted) {
+          return { nodeId: id, url: peer.url, publicKey };
+        }
+      }
+    }
+    return undefined;
   }
 
   list(limit = this.config.maxPeers): PublicPeer[] {
@@ -339,7 +375,15 @@ export class PeerDirectory {
     if (existing) {
       existing.url = peer.url;
       existing.publicKey = peer.publicKey;
-      if (peer.mixPublicKey) existing.mixPublicKey = peer.mixPublicKey;
+      if (peer.mixPublicKey && peer.mixPublicKey !== existing.mixPublicKey) {
+        if (existing.mixPublicKey) {
+          existing.mixPreviousPublicKey = existing.mixPublicKey;
+        }
+        existing.mixPublicKey = peer.mixPublicKey;
+      }
+      if (peer.mixNextPublicKey) {
+        existing.mixNextPublicKey = peer.mixNextPublicKey;
+      }
       if (peer.nickname) existing.nickname = peer.nickname;
       existing.lastSeenAt = nowIso();
       existing.failures = 0;
@@ -428,6 +472,10 @@ export class PeerDirectory {
         ...(typeof info.mixPublicKey === "string" &&
         /^[A-Za-z0-9_-]{43}$/u.test(info.mixPublicKey)
           ? { mixPublicKey: info.mixPublicKey }
+          : {}),
+        ...(typeof info.mixNextPublicKey === "string" &&
+        /^[A-Za-z0-9_-]{43}$/u.test(info.mixNextPublicKey)
+          ? { mixNextPublicKey: info.mixNextPublicKey }
           : {}),
         ...(typeof info.nickname === "string" && info.nickname.trim()
           ? { nickname: info.nickname.trim().slice(0, 64) }

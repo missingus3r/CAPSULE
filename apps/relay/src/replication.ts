@@ -156,7 +156,9 @@ export class SiteReplicator {
   >();
 
   constructor(private readonly options: SiteReplicatorOptions) {
-    this.request = outboundFetch(options.fetchImpl);
+    this.request = outboundFetch(options.fetchImpl, {
+      allowPrivate: options.config.allowPrivatePeers,
+    });
     this.now = options.now ?? (() => Date.now());
   }
 

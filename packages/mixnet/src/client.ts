@@ -67,6 +67,8 @@ export interface MixClientOptions {
   meanDelayMs?: number;
   pollIntervalMs?: number;
   timeoutMs?: number;
+  /** Shared by clients that are the same person, so they enter together. */
+  entry?: MixEntry;
   fetchImpl?: (input: string, init?: RequestInit) => Promise<Response>;
 }
 
@@ -96,15 +98,77 @@ function hostOf(url: string): string {
   }
 }
 
+/** Replies lost in a row before the way in is blamed for it. */
+const LOST_BEFORE_MOVING = 5;
+
+/**
+ * The relay a client enters the network through, kept for as long as the
+ * client lives.
+ *
+ * Whoever is first on a path sees the client's address. Choosing again for
+ * every request spreads that over many relays, which sounds fairer and is
+ * worse: with one relay in ten watching, a file of fifty pieces passes by one
+ * of them 99 times in 100, and it only takes one. Keeping the same relay makes
+ * it one time in ten, however much is sent. Tor settled on this for the same
+ * reason.
+ *
+ * It is not written down. A file saying which relay somebody enters through
+ * would outlast the visit, on the device of a person who may not want it there.
+ */
+export class MixEntry {
+  private chosen: MixDirectoryNode[] = [];
+  private failed = new Set<string>();
+  private lost = 0;
+
+  /** The first one already in use that is allowed here, or a new one. */
+  pick(allowed: MixDirectoryNode[]): MixDirectoryNode | undefined {
+    const ids = new Set(allowed.map((node) => hex(node.nodeId)));
+    const known = this.chosen.find((node) => ids.has(hex(node.nodeId)));
+    if (known) return known;
+    const untried = () =>
+      allowed.filter((node) => !this.failed.has(hex(node.nodeId)));
+    let pool = untried();
+    if (pool.length === 0) {
+      // Every one of them has failed by now, and all but the last may be back.
+      this.failed = new Set([...this.failed].slice(-1));
+      pool = untried();
+      if (pool.length === 0) pool = allowed;
+    }
+    const drawn = pool[randomIndex(Math.max(1, pool.length))];
+    if (drawn) this.chosen.push(drawn);
+    return drawn;
+  }
+
+  answered(): void {
+    this.lost = 0;
+  }
+
+  unreachable(node: MixDirectoryNode): void {
+    this.lost = 0;
+    this.failed.add(hex(node.nodeId));
+    this.chosen = this.chosen.filter((other) => other !== node);
+  }
+
+  /**
+   * One reply lost may be any relay on either path, and moving for each would
+   * let whoever drops packets push a client from relay to relay.
+   */
+  replyLost(node: MixDirectoryNode): void {
+    this.lost += 1;
+    if (this.lost >= LOST_BEFORE_MOVING) this.unreachable(node);
+  }
+}
+
 export class MixClient {
   private readonly options: Required<
-    Omit<MixClientOptions, "fetchImpl" | "nodes" | "provider">
+    Omit<MixClientOptions, "fetchImpl" | "nodes" | "provider" | "entry">
   > &
     MixClientOptions;
   private readonly request: (
     input: string,
     init?: RequestInit,
   ) => Promise<Response>;
+  private readonly entry: MixEntry;
 
   constructor(options: MixClientOptions) {
     this.options = {
@@ -115,6 +179,7 @@ export class MixClient {
       ...options,
     };
     this.request = options.fetchImpl ?? ((input, init) => fetch(input, init));
+    this.entry = options.entry ?? new MixEntry();
   }
 
   /** How many distinct mixes the client can currently choose from. */
@@ -163,21 +228,31 @@ export class MixClient {
   }
 
   /**
-   * Keeps the relay holding the mailbox from also being the way in.
+   * Puts this client's way in at the front of a path.
    *
-   * It already sees this client's address every time the mailbox is polled.
-   * Handing it the request as well would show one relay both halves.
+   * It is never the destination, nor the relay holding the mailbox, which
+   * already sees this client's address every time it is polled: handing it the
+   * request as well would show one relay both halves.
    */
   private entryFirst(path: MixHop[], destination: MixDirectoryNode): MixHop[] {
-    const provider = hex(this.options.provider.nodeId);
-    const entry = path[0];
-    if (!entry || hex(entry.id) !== provider) return path;
-    const [other] = this.intermediates([destination, this.options.provider]);
-    if (!other) return path;
-    const rest = path.filter(
-      (hop) => hex(hop.id) !== hex(other.id) && hex(hop.id) !== provider,
+    if (path.length === 0) return path;
+    const taken = [destination, this.options.provider];
+    const ids = new Set(taken.map((node) => hex(node.nodeId)));
+    const hosts = new Set(taken.map((node) => hostOf(node.url)));
+    const entry = this.entry.pick(
+      this.options.nodes.filter(
+        (node) => !ids.has(hex(node.nodeId)) && !hosts.has(hostOf(node.url)),
+      ),
     );
-    return [other, entry, ...rest].slice(0, path.length);
+    if (!entry) return path;
+    const rest = path.filter((hop) => {
+      const node = this.nodeByHop(hop);
+      return node && hostOf(node.url) !== hostOf(entry.url);
+    });
+    return [
+      { id: entry.nodeId, publicKey: entry.publicKey, delayMs: this.delay() },
+      ...rest,
+    ].slice(0, path.length);
   }
 
   private nodeByHop(hop: MixHop): MixDirectoryNode | undefined {
@@ -191,9 +266,8 @@ export class MixClient {
   /**
    * Sends one request to a relay through the network and waits for its answer.
    *
-   * The path and the reply path are chosen fresh every time, so two requests
-   * from the same client take different routes and no single mix sees a
-   * pattern to follow.
+   * Past the way in, the path and the reply path are chosen fresh every time,
+   * so no mix further on sees a pattern to follow.
    */
   async send(
     destination: MixDirectoryNode,
@@ -252,9 +326,21 @@ export class MixClient {
 
     const entry = this.nodeByHop(forwardPath[0] as MixHop);
     if (!entry) throw new Error("No entry mix is reachable");
-    await this.post(`${entry.url}/v1/mix`, packet, signal);
+    try {
+      await this.post(`${entry.url}/v1/mix`, packet, signal);
+    } catch (error) {
+      if (!signal?.aborted) this.entry.unreachable(entry);
+      throw error;
+    }
 
     const body = await this.collect(hex(mailboxToken), signal);
+    if (!body) {
+      this.entry.replyLost(entry);
+      throw new Error(
+        "No reply arrived through the mix network before the timeout",
+      );
+    }
+    this.entry.answered();
     const opened = openReply(secrets, body);
     if (!opened) throw new Error("The reply did not authenticate");
     const response = decodeResponse(opened);
@@ -280,7 +366,7 @@ export class MixClient {
   private async collect(
     token: string,
     signal?: AbortSignal,
-  ): Promise<Uint8Array> {
+  ): Promise<Uint8Array | undefined> {
     const deadline = Date.now() + this.options.timeoutMs;
     // Polling backs off as the wait grows: a reply that has not arrived in a
     // second is waiting on a hop's delay, and asking faster will not help.
@@ -299,9 +385,7 @@ export class MixClient {
       await new Promise((resolve) => setTimeout(resolve, interval));
       interval = Math.min(interval * 1.5, 3_000);
     }
-    throw new Error(
-      "No reply arrived through the mix network before the timeout",
-    );
+    return undefined;
   }
 }
 

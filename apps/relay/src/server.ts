@@ -7,7 +7,7 @@ import Fastify, {
   type FastifyRequest,
   type FastifyServerOptions,
 } from "fastify";
-import type { RelayConfig } from "./config.js";
+import { DEFAULTS, type RelayConfig } from "./config.js";
 import {
   RelayHttpError,
   badRequest,
@@ -18,6 +18,7 @@ import {
 import { RelayBridge, loadBridgeKey } from "./bridge.js";
 import { Denylist } from "./denylist.js";
 import { loadRelayIdentity, type RelayIdentity } from "./identity.js";
+import { MixKeyring } from "./mix-keys.js";
 import { MixNode, type MixPeer } from "./mix.js";
 import { outboundFetch } from "./outbound.js";
 import { PeerDirectory, type RelayAnnouncement } from "./peers.js";
@@ -40,7 +41,6 @@ import {
 import {
   MixOp,
   PACKET_BYTES,
-  nodeIdFor,
   type MixRequest,
   type MixResponse,
 } from "@capsule/mixnet";
@@ -225,6 +225,12 @@ export async function buildRelayServer(
   await storage.initialize();
   const identity =
     runtime.identity ?? (await loadRelayIdentity(config.storageDir));
+  const mixKeys = config.mixEnabled
+    ? await MixKeyring.load({
+        storageDir: config.storageDir,
+        lifetimeMs: config.mixKeyLifetimeMs ?? DEFAULTS.mixKeyLifetimeMs,
+      })
+    : undefined;
 
   // The relay never needs to know who a client is, so the fields that would
   // put an address into a log line are dropped before the logger sees them.
@@ -694,7 +700,12 @@ ${challenge}`,
         ...(config.publicUrl ? { url: config.publicUrl } : {}),
         ...(config.nickname ? { nickname: config.nickname } : {}),
         persistentCapsules: config.allowPersistentCapsules,
-        ...(config.mixEnabled ? { mixPublicKey: identity.mixPublicKey } : {}),
+        ...(mixKeys
+          ? {
+              mixPublicKey: mixKeys.current.publicKey,
+              mixNextPublicKey: mixKeys.next.publicKey,
+            }
+          : {}),
         mixEnabled: config.mixEnabled,
         limits: limits(),
         defaultTtlSeconds: config.defaultTtlSeconds,
@@ -976,7 +987,9 @@ ${challenge}`,
    * makes the name resolvable anywhere, and the signature makes it safe to
    * accept a record from a relay nobody trusts.
    */
-  const siteFetch = outboundFetch(runtime.fetchImpl);
+  const siteFetch = outboundFetch(runtime.fetchImpl, {
+    allowPrivate: config.allowPrivatePeers,
+  });
   const syncSites = async (): Promise<number> => {
     if (!config.sitesEnabled || config.siteGossipLimit === 0) return 0;
     let stored = 0;
@@ -1062,21 +1075,6 @@ ${challenge}`,
   bootstrap();
 
   // --- The mix network -------------------------------------------------------
-
-  const mixPublicKeyBytes = new Uint8Array(
-    Buffer.from(identity.mixPublicKey, "base64url"),
-  );
-  const selfMixNodeId = nodeIdFor(mixPublicKeyBytes);
-  // The public URL is often only known once the server is listening, so it is
-  // read when a packet needs routing rather than captured here.
-  const selfMixNode = (): MixPeer | undefined =>
-    config.publicUrl
-      ? {
-          nodeId: selfMixNodeId,
-          url: config.publicUrl,
-          publicKey: mixPublicKeyBytes,
-        }
-      : undefined;
 
   /**
    * Runs a capsule operation that arrived through the mix. The relay is the
@@ -1176,25 +1174,32 @@ ${challenge}`,
     }
   };
 
-  const mix = new MixNode({
-    config,
-    identity,
-    resolve: (nodeId) => {
-      const wanted = Buffer.from(nodeId).toString("hex");
-      if (Buffer.from(selfMixNodeId).toString("hex") === wanted) {
-        return selfMixNode();
-      }
-      return peers
-        .mixNodes()
-        .find((node) => Buffer.from(node.nodeId).toString("hex") === wanted);
-    },
-    peers: () => peers.mixNodes(),
-    execute: executeMixRequest,
-    ...(runtime.fetchImpl ? { fetchImpl: runtime.fetchImpl } : {}),
-    log: (message, details) => app.log.info(details ?? {}, message),
-  });
+  const mix = mixKeys
+    ? new MixNode({
+        config,
+        keys: mixKeys,
+        resolve: (nodeId): MixPeer | undefined => {
+          const wanted = Buffer.from(nodeId);
+          const own = mixKeys.live.find((key) => wanted.equals(key.nodeId));
+          if (!own) return peers.findMixNode(nodeId);
+          // The public URL is often only known once the server is listening, so
+          // it is read when a packet needs routing rather than captured here.
+          return config.publicUrl
+            ? {
+                nodeId: own.nodeId,
+                url: config.publicUrl,
+                publicKey: own.publicKeyBytes,
+              }
+            : undefined;
+        },
+        peers: () => peers.mixNodes(),
+        execute: executeMixRequest,
+        ...(runtime.fetchImpl ? { fetchImpl: runtime.fetchImpl } : {}),
+        log: (message, details) => app.log.info(details ?? {}, message),
+      })
+    : undefined;
 
-  if (config.mixEnabled) {
+  if (mix) {
     app.addContentTypeParser(
       "application/capsule-mix",
       { parseAs: "buffer", bodyLimit: PACKET_BYTES + 64 },
@@ -1254,7 +1259,7 @@ ${challenge}`,
     for (const timer of bootstrapTimers) clearTimeout(timer);
     bootstrapTimers.clear();
     peers.close();
-    await mix.stop();
+    await mix?.stop();
     denylist.stop();
     await cleanupInFlight;
     await peerSyncInFlight;

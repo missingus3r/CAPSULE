@@ -6,6 +6,47 @@ what stopped being true. The format follows
 
 ## [Unreleased]
 
+## [1.5.0]: 2026-12-17
+
+What the roadmap listed and could be closed by writing code. Relays and clients
+of 1.4 and 1.5 understand each other.
+
+### Security
+
+- **Mix keys expire.** A relay had one key for life, so whoever stole it could
+  open its layer of everything recorded before. It now uses a key for a day,
+  keeps it one more to open what was on its way, and destroys it
+  (`CAPSULE_MIX_KEY_LIFETIME_MS`). The next one is announced a day ahead as
+  `mixNextPublicKey`. The permanent key an older version left in `identity.json`
+  becomes the first to expire; the relay's name does not change.
+- **A recorded mix packet is refused for as long as it can be opened**, not for
+  an hour. After that its key no longer exists.
+- **A client enters the mix network through one relay, not through all of
+  them.** The first relay on a path sees an address, and choosing it again for
+  every request showed that address to nearly all of them within one file.
+  [MIXNET.md](docs/MIXNET.md) §3.6 has the numbers and what this costs.
+- **A name cannot change its address between the check and the connection.** A
+  relay now checks the address it is connecting to, which closes the DNS
+  rebinding window in the code rather than leaving it to each operator's
+  firewall.
+- **Passphrases are stretched with Argon2id**, 64 MiB and three passes, instead
+  of PBKDF2. Recovery blobs made by older versions still open; **older versions
+  do not open the new ones**.
+
+### Changed
+
+- **Cover traffic leaves at random intervals.** At a fixed one, whatever was off
+  the beat was real. `CAPSULE_MIX_COVER_INTERVAL_MS` is now the average.
+- **PDF author, program and dates are blanked** by `--scrub`, where before they
+  were only reported. What is compressed or encrypted is still reported. A
+  signed PDF is left alone and reported, because any change breaks the
+  signature.
+
+### Added
+
+- Tests run on every change, on Node 22 and 26, and the parsers get new random
+  input every night.
+
 ## [1.4.0]: 2026-12-17
 
 ### Security

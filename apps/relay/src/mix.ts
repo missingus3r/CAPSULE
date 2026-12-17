@@ -8,7 +8,6 @@ import {
   createPacket,
   decodeRequest,
   encodeResponse,
-  nodeIdFor,
   processPacket,
   sealReply,
   readMessage,
@@ -17,7 +16,7 @@ import {
   type MixResponse,
 } from "@capsule/mixnet";
 import { DEFAULTS, type RelayConfig } from "./config.js";
-import type { RelayIdentity } from "./identity.js";
+import type { MixKey, MixKeyring } from "./mix-keys.js";
 import { outboundFetch } from "./outbound.js";
 
 /**
@@ -55,7 +54,8 @@ export interface MixCapsuleExecutor {
 
 export interface MixNodeOptions {
   config: RelayConfig;
-  identity: RelayIdentity;
+  /** The keys packets may arrive for. They change while the node runs. */
+  keys: MixKeyring;
   /** Resolves a node identifier to somewhere a packet can be sent. */
   resolve: (nodeId: Uint8Array) => MixPeer | undefined;
   /** Every mix this relay knows about, for cover traffic paths. */
@@ -78,23 +78,35 @@ const SWEEP_INTERVAL_MS = 60_000;
 /** How long a tag may wait in memory before it is on disk. */
 const TAG_FLUSH_MS = 250;
 /**
- * Tags are written with an expiry rounded up to this, so the file says which
- * packets not to repeat and not when each of them went by.
+ * Tags held before the oldest start to go. A flood of packets must not be able
+ * to take the relay's memory, and this many is around 60 MB.
  */
-const TAG_EXPIRY_ROUNDING_MS = 60 * 60_000;
+const MAX_TAGS = 500_000;
 
 function hex(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString("hex");
 }
 
+/** A random wait whose end says nothing about when it began. */
+function exponential(mean: number): number {
+  if (mean <= 0) return 0;
+  return Math.round(-mean * Math.log(1 - randomInt(2 ** 47) / 2 ** 47));
+}
+
+/** Enough of a key's identifier to say which tags go when it does. */
+function labelOf(key: MixKey): string {
+  return hex(key.nodeId).slice(0, 8);
+}
+
 export class MixNode {
-  readonly nodeId: Uint8Array;
+  readonly keys: MixKeyring;
   private readonly options: MixNodeOptions;
   private readonly request: (
     input: string,
     init?: RequestInit,
   ) => Promise<Response>;
-  private readonly seen = new Map<string, number>();
+  /** Per key, the packets it already opened, and when. */
+  private readonly seen = new Map<string, Map<string, number>>();
   private readonly mailboxes = new Map<string, MailboxEntry[]>();
   private readonly timers = new Set<NodeJS.Timeout>();
   private readonly tagsPath: string;
@@ -111,10 +123,10 @@ export class MixNode {
 
   constructor(options: MixNodeOptions) {
     this.options = options;
-    this.nodeId = nodeIdFor(
-      new Uint8Array(Buffer.from(options.identity.mixPublicKey, "base64url")),
-    );
-    this.request = outboundFetch(options.fetchImpl);
+    this.keys = options.keys;
+    this.request = outboundFetch(options.fetchImpl, {
+      allowPrivate: options.config.allowPrivatePeers,
+    });
     this.tagsPath = join(options.config.storageDir, "mix-seen.log");
   }
 
@@ -123,7 +135,7 @@ export class MixNode {
    *
    * Whoever recorded a packet on the wire only has to wait for the relay to
    * restart to send it again and watch where the copy comes out. A tag on disk
-   * says nothing without the packet it came from.
+   * says nothing without the packet it came from, nor when that went by.
    */
   async initialize(): Promise<void> {
     let stored = "";
@@ -133,22 +145,34 @@ export class MixNode {
       // The first run, or a file that cannot be read: start empty.
     }
     const now = Date.now();
+    const live = this.options.keys.live;
+    const current = labelOf(this.options.keys.current);
+    const labels = new Set(live.map(labelOf));
     for (const line of stored.split("\n")) {
-      const [, tag, expiry] = /^([0-9a-f]+) ([0-9]+)$/u.exec(line) ?? [];
-      if (tag && Number(expiry) > now) this.seen.set(tag, Number(expiry));
+      const [, tag, rest = ""] =
+        /^([0-9a-f]+) ([0-9a-f]{8}|[0-9]{13})$/u.exec(line) ?? [];
+      if (!tag) continue;
+      // Before 1.5 a tag carried an expiry and there was one key to belong to.
+      const label = rest.length === 13 ? current : rest;
+      if (labels.has(label)) this.tagsOf(label).set(tag, now);
     }
     await this.rewriteTags();
   }
 
-  private static tagLine(tag: string, expiry: number): string {
-    const rounded =
-      Math.ceil(expiry / TAG_EXPIRY_ROUNDING_MS) * TAG_EXPIRY_ROUNDING_MS;
-    return `${tag} ${rounded}\n`;
+  private tagsOf(label: string): Map<string, number> {
+    let tags = this.seen.get(label);
+    if (!tags) {
+      tags = new Map();
+      this.seen.set(label, tags);
+    }
+    return tags;
   }
 
   private rewriteTags(): Promise<void> {
     this.pendingTags = [];
-    const lines = [...this.seen].map(([tag, at]) => MixNode.tagLine(tag, at));
+    const lines = [...this.seen].flatMap(([label, tags]) =>
+      [...tags.keys()].map((tag) => `${tag} ${label}\n`),
+    );
     return this.writeTags(async () => {
       const temporary = `${this.tagsPath}.tmp`;
       await writeFile(temporary, lines.join(""), { mode: 0o600 });
@@ -197,22 +221,22 @@ export class MixNode {
       return "rejected";
     }
 
-    let processed;
-    try {
-      processed = processPacket(this.options.identity.mixPrivateKey, packet);
-    } catch {
+    const opened = this.open(packet);
+    if (!opened) {
       this.dropped += 1;
       return "rejected";
     }
+    const { processed, key } = opened;
 
     const tag = hex(processed.tag);
-    if (this.seen.has(tag)) {
+    const label = labelOf(key);
+    const tags = this.tagsOf(label);
+    if (tags.has(tag)) {
       this.dropped += 1;
       return "rejected";
     }
-    const expiry = Date.now() + this.options.config.mixReplayWindowMs;
-    this.seen.set(tag, expiry);
-    this.pendingTags.push(MixNode.tagLine(tag, expiry));
+    tags.set(tag, Date.now());
+    this.pendingTags.push(`${tag} ${label}\n`);
     this.tagTimer ??= setTimeout(() => void this.flushTags(), TAG_FLUSH_MS);
 
     // The sender's delay is honoured up to the node's own ceiling, so one
@@ -225,7 +249,7 @@ export class MixNode {
     const timer = setTimeout(() => {
       this.timers.delete(timer);
       this.queued -= 1;
-      void this.dispatch(processed).catch((error: unknown) =>
+      void this.dispatch(processed, key).catch((error: unknown) =>
         this.options.log?.("Mix dispatch failed", { err: String(error) }),
       );
     }, delay);
@@ -234,8 +258,27 @@ export class MixNode {
     return "accepted";
   }
 
+  /**
+   * Peels a layer with whichever key it was made for. A packet does not say
+   * which, because that would tell an observer something, so the likeliest is
+   * tried first and the others after it.
+   */
+  private open(
+    packet: Uint8Array,
+  ): { processed: ReturnType<typeof processPacket>; key: MixKey } | undefined {
+    for (const key of this.options.keys.live) {
+      try {
+        return { processed: processPacket(key.privateKey, packet), key };
+      } catch {
+        // Made for another key, or noise.
+      }
+    }
+    return undefined;
+  }
+
   private async dispatch(
     processed: ReturnType<typeof processPacket>,
+    key: MixKey,
   ): Promise<void> {
     if (processed.command === MixCommand.Discard) {
       // A loop that came home. Its only job was to exist.
@@ -263,7 +306,7 @@ export class MixNode {
 
     // Deliver: the packet was addressed to this relay.
     if (!processed.body) return;
-    if (hex(processed.id) !== hex(this.nodeId)) {
+    if (hex(processed.id) !== hex(key.nodeId)) {
       this.dropped += 1;
       return;
     }
@@ -373,14 +416,40 @@ export class MixNode {
     return entries.map((entry) => entry.body);
   }
 
-  private pruneTags(): void {
-    const now = Date.now();
-    const before = this.seen.size;
-    for (const [tag, expiry] of this.seen) {
-      if (expiry <= now) this.seen.delete(tag);
+  /**
+   * Everything that happens by the clock: keys that expired are destroyed and
+   * what was remembered for them goes too, since nothing can open those
+   * packets any more.
+   */
+  async sweep(): Promise<void> {
+    this.pruneMailboxes();
+    await this.options.keys.advance();
+    const labels = new Set(this.options.keys.live.map(labelOf));
+    let forgotten = false;
+    for (const label of this.seen.keys()) {
+      if (labels.has(label)) continue;
+      this.seen.delete(label);
+      forgotten = true;
     }
-    // The file only grows until it is written again without what expired.
-    if (this.seen.size < before) void this.rewriteTags();
+    if (this.evictTags() || forgotten) await this.rewriteTags();
+  }
+
+  /** Drops the oldest tags above the cap, never one inside the window. */
+  private evictTags(): boolean {
+    let excess =
+      [...this.seen.values()].reduce((sum, tags) => sum + tags.size, 0) -
+      MAX_TAGS;
+    const cutoff = Date.now() - this.options.config.mixReplayWindowMs;
+    let evicted = false;
+    for (const tags of this.seen.values()) {
+      for (const [tag, at] of tags) {
+        if (excess <= 0 || at > cutoff) break;
+        tags.delete(tag);
+        excess -= 1;
+        evicted = true;
+      }
+    }
+    return evicted;
   }
 
   private pruneMailboxes(): void {
@@ -418,13 +487,8 @@ export class MixNode {
         delayMs: this.randomDelay(),
       });
     }
-    hops.push({
-      id: this.nodeId,
-      publicKey: new Uint8Array(
-        Buffer.from(this.options.identity.mixPublicKey, "base64url"),
-      ),
-      delayMs: 0,
-    });
+    const own = this.options.keys.current;
+    hops.push({ id: own.nodeId, publicKey: own.publicKeyBytes, delayMs: 0 });
 
     const { packet } = createPacket(
       hops,
@@ -438,32 +502,39 @@ export class MixNode {
   private randomDelay(): number {
     // Exponentially distributed, so the number of packets a node is holding at
     // any moment does not depend on when they arrived.
-    const mean = this.options.config.mixMeanDelayMs;
-    if (mean <= 0) return 0;
     return Math.min(
       this.options.config.mixMaxDelayMs,
-      Math.round(-mean * Math.log(1 - randomInt(2 ** 47) / 2 ** 47)),
+      exponential(this.options.config.mixMeanDelayMs),
     );
+  }
+
+  /**
+   * Sends a loop after a random wait, and then another. At a fixed interval
+   * the loops would be the packets that leave on the beat, and everything off
+   * it would be real.
+   */
+  private scheduleCover(): void {
+    this.coverTimer = setTimeout(() => {
+      void this.sendLoop().catch(() => undefined);
+      this.scheduleCover();
+    }, exponential(this.options.config.mixCoverIntervalMs));
+    this.coverTimer.unref();
   }
 
   start(): void {
     this.sweepTimer = setInterval(
-      () => {
-        this.pruneMailboxes();
-        this.pruneTags();
-      },
+      () =>
+        void this.sweep().catch((error: unknown) =>
+          this.options.log?.("Mix sweep failed", { err: String(error) }),
+        ),
       Math.min(SWEEP_INTERVAL_MS, this.options.config.mixMailboxTtlMs),
     );
     this.sweepTimer.unref();
-    if (this.options.config.mixCoverIntervalMs <= 0) return;
-    this.coverTimer = setInterval(() => {
-      void this.sendLoop().catch(() => undefined);
-    }, this.options.config.mixCoverIntervalMs);
-    this.coverTimer.unref();
+    if (this.options.config.mixCoverIntervalMs > 0) this.scheduleCover();
   }
 
   async stop(): Promise<void> {
-    if (this.coverTimer) clearInterval(this.coverTimer);
+    if (this.coverTimer) clearTimeout(this.coverTimer);
     if (this.sweepTimer) clearInterval(this.sweepTimer);
     for (const timer of this.timers) clearTimeout(timer);
     this.timers.clear();

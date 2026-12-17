@@ -6,7 +6,7 @@
  * Not to be confused with `CAPSULE_PROTOCOL_VERSION`, which is the format on
  * the wire and changes far less often.
  */
-export const CAPSULE_VERSION = "1.4.0";
+export const CAPSULE_VERSION = "1.5.0";
 
 /** Where the source is, for whatever tells somebody what they are running. */
 export const CAPSULE_REPOSITORY = "https://github.com/missingus3r/CAPSULE";

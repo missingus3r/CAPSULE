@@ -128,7 +128,7 @@ async function startRelay(
   config.publicUrl = url;
 
   const publicKey = new Uint8Array(
-    Buffer.from(app.capsuleIdentity.mixPublicKey, "base64url"),
+    Buffer.from(app.capsuleMix.keys.current.publicKey, "base64url"),
   );
   return {
     app,

@@ -70,6 +70,46 @@ async function entriesUsed(
   return entries;
 }
 
+/**
+ * A client and the entries it used. Every request is accepted; what happens to
+ * the reply is up to the test, and failing is how each of them ends.
+ */
+function recorder(
+  directory: MixDirectoryNode[],
+  options: { lost?: boolean } = {},
+) {
+  const entries: string[] = [];
+  const state = { down: "" };
+  const [provider, other] = directory as [MixDirectoryNode, MixDirectoryNode];
+  const client = new MixClient({
+    nodes: directory,
+    provider,
+    meanDelayMs: 0,
+    pollIntervalMs: 1,
+    timeoutMs: 1,
+    fetchImpl: async (input, init) => {
+      const { origin } = new URL(input);
+      if (init?.method === "POST") {
+        entries.push(origin);
+        if (origin === state.down) throw new Error("unreachable");
+        return new Response(null, { status: 202 });
+      }
+      return Response.json({
+        messages: options.lost ? [] : [toBase64Url(new Uint8Array(8))],
+      });
+    },
+  });
+  return {
+    entries,
+    state,
+    send: (destination: MixDirectoryNode = other) =>
+      client.send(destination, { op: MixOp.Status }).then(
+        () => undefined,
+        () => undefined,
+      ),
+  };
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -108,7 +148,80 @@ describe("the relay a client enters through", () => {
       MixDirectoryNode,
       MixDirectoryNode,
     ];
-    const entries = await entriesUsed(directory, provider, destination, 60);
+    const entries = new Set<string>();
+    for (let client = 0; client < 60; client += 1) {
+      for (const entry of await entriesUsed(
+        directory,
+        provider,
+        destination,
+        1,
+      )) {
+        entries.add(entry);
+      }
+    }
     expect(entries.size).toBeGreaterThan(1);
+  });
+
+  // A file is a request per chunk. Entering somewhere new each time would show
+  // this address to nearly every relay there is before one file is over.
+  it("is the same one for everything a client sends", async () => {
+    const { send, entries } = recorder(nodes(12));
+    for (let index = 0; index < 60; index += 1) await send();
+    expect(new Set(entries).size).toBe(1);
+  });
+
+  it("stays the same when the mailbox has to move", async () => {
+    const entries = new Set<string>();
+    const network = buildMixNetwork({
+      relays: relays(12),
+      meanDelayMs: 0,
+      pollIntervalMs: 1,
+      timeoutMs: 1,
+      fetchImpl: async (input, init) => {
+        if (init?.method === "POST") entries.add(new URL(input).origin);
+        return Response.json({ messages: [toBase64Url(new Uint8Array(8))] });
+      },
+    });
+    const urls = [...network.nodes.keys()];
+    for (const url of urls) await network.recordFor(url, "name");
+    // One, and another for when that one is who the request is for.
+    expect(entries.size).toBeLessThanOrEqual(2);
+  });
+
+  it("is never the relay the request is for", async () => {
+    const directory = nodes(5);
+    const { send, entries } = recorder(directory);
+    for (const destination of directory.slice(1)) {
+      await send(destination);
+      expect(entries.at(-1)).not.toBe(destination.url);
+    }
+  });
+
+  it("changes when it stops answering, not when one reply is lost", async () => {
+    const { send, entries, state } = recorder(nodes(12));
+    await send();
+    await send();
+    const [first] = entries;
+    expect(entries).toEqual([first, first]);
+
+    // However the draw falls, one that just failed is not tried again while
+    // there are others.
+    for (let round = 0; round < 25; round += 1) {
+      state.down = entries.at(-1) as string;
+      await send();
+      expect(entries.at(-1)).toBe(state.down);
+      await send();
+      expect(entries.at(-1)).not.toBe(state.down);
+    }
+  });
+
+  it("changes after several replies in a row are lost", async () => {
+    const { send, entries } = recorder(nodes(12), { lost: true });
+    for (let index = 0; index < 40; index += 1) await send();
+    const used = new Set(entries).size;
+    // Often enough to get away from a relay that swallows packets, and not so
+    // often that swallowing them is a way to choose where this client goes.
+    expect(used).toBeGreaterThan(1);
+    expect(used).toBeLessThanOrEqual(8);
   });
 });

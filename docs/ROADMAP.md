@@ -1,6 +1,6 @@
 # CAPSULE: product and protocol roadmap
 
-**Status:** 1.4 released; what follows is proposed by milestone, with no dates
+**Status:** 1.5 released; what follows is proposed by milestone, with no dates
 **Date:** 2026-12-17
 
 ## 1. Where the project is going
@@ -51,6 +51,7 @@ Version 0.1 was not to be sold as an anonymity network. Its concrete value was:
 | v1.2 ✅   | `.capsule` sites and a browser extension                         | Publishing with no registrar and no certificate            | Mix routing from the browser                         |
 | v1.3 ✅   | Bridges, offline capsules, uniform manifests                     | Reaching the network when it is blocked; working with none | A large anonymity set; a TCP tunnel                  |
 | v1.4 ✅   | What a review of the whole system found, sizes padded by default | A relay that cannot be filled or turned inwards            | Independent operators; mix keys that expire          |
+| v1.5 ✅   | Mix keys that expire, one way in, Argon2id, checked connections  | Less to gain from stealing a key or running one relay      | Independent operators; an external audit             |
 
 Future labels are directional: they can be reordered if testing shows a
 different dependency. Every milestone either preserves read compatibility or
@@ -250,8 +251,8 @@ operating-system permissions and APIs remain trust points.
 export under a passphrase (PBKDF2-SHA-256 + AES-GCM, with versioned parameters
 bound to the ciphertext) and `k`-of-`n` splitting of a capability between people
 or devices, with no digest of the secret in the shares. Central escrow and
-"reset by email" were not added and will not be. Argon2id is still pending, and
-is noted in §14.1.
+"reset by email" were not added and will not be. Argon2id replaced PBKDF2 in 1.5,
+which still opens what was made before.
 
 In v0.1 a lost key could not be recovered. Adding recovery always creates
 another access path; that is why it must be optional, visible and separate from
@@ -379,15 +380,17 @@ give somebody using CAPSULE today rather than by how impressive they sound.
 
 Bounded work with a clear definition of done and no protocol change.
 
-| Pending                                        | Why it matters                                                          | Definition of done                                                        |
-| ---------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Cleaning `/Info` in PDFs                       | The most common document format, and the one that leaks authorship most | Incremental rewriting verified against a real corpus, without corruption  |
-| TIFF, exotic HEIF, audio containers            | Today they are sent unchanged                                           | Support or explicit refusal per format, never silence                     |
-| Pinning the connection to the resolved address | Closes the DNS rebinding window described in the threat model           | A custom connector using the verified address, with a regression test     |
-| Argon2id as the recovery KDF                   | PBKDF2 protects a short passphrase poorly against GPUs                  | `kdf: "argon2id"` with versioned parameters, still reading the old form   |
-| Interchangeable storage backends               | A serious relay does not want everything on one local disk              | A storage interface and one non-local implementation, with crash tests    |
-| Aggregate metrics                              | An operator needs to see usage without retaining anything               | Counters with no IDs, no tokens, no IPs and no high cardinality           |
-| Reproducible and signed builds                 | Checksums and an SBOM are published today, but signing is manual        | A reproducible build a third party can verify, and signing in the process |
+1.5 finished three of these: the connection goes to the address that was checked,
+Argon2id is the recovery KDF, and the `/Info` dictionary of a PDF is blanked when
+it is in the open. That last one was checked on the 1,132 PDFs the pdf.js project
+tests with. What is left:
+
+| Pending                             | Why it matters                                                   | Definition of done                                                        |
+| ----------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| TIFF, exotic HEIF, audio containers | Today they are sent unchanged                                    | Support or explicit refusal per format, never silence                     |
+| Interchangeable storage backends    | A serious relay does not want everything on one local disk       | A storage interface and one non-local implementation, with crash tests    |
+| Aggregate metrics                   | An operator needs to see usage without retaining anything        | Counters with no IDs, no tokens, no IPs and no high cardinality           |
+| Reproducible and signed builds      | Checksums and an SBOM are published today, but signing is manual | A reproducible build a third party can verify, and signing in the process |
 
 ### 14.2 New scope with new transport (v1.2 onwards)
 
@@ -427,10 +430,10 @@ What is **missing**, in order of importance:
 2. **Published measurements**: real latency, the cost of cover traffic, the
    effective anonymity set size and measured correlation resistance, on real
    mobile networks.
-3. **A reasoned decision about guard nodes.** Today the first hop is re-chosen
-   on every request. Tor chose the other way after years of analysis; here the
-   decision was made by default, not by evidence.
-4. **Browser support**, once X25519 in Web Crypto is available everywhere.
+3. ~~A reasoned decision about guard nodes.~~ **Made in 1.5**: a client keeps one
+   way in for the whole session. The analysis is in [MIXNET.md](./MIXNET.md)
+   §3.6, with what would make it worth keeping it for longer.
+4. ~~Browser support.~~ **Shipped in 1.3**, without waiting for Web Crypto.
 5. **External cryptographic review** of this composition.
 
 Point 6 of the original list, censorship resistance, was addressed in 1.3
@@ -450,9 +453,12 @@ send.
 - **A pentest** of the web app, CLI, relay, CORS/CSP, storage and deployment.
 - **A privacy review with traffic capture**, to compare what the threat model
   claims with what is visible on the wire.
-- **Continuous fuzzing** in CI, not just the current suite.
-- **`security.txt`, a coordinated disclosure channel and a triage SLA** before
-  operating a public instance with real users.
+- ~~Continuous fuzzing in CI.~~ **Since 1.5** the parsers get new random input
+  every night, and the whole suite runs on every change. What it covers is the
+  parsers, not the state machines.
+- **A coordinated disclosure channel**: [SECURITY.md](../SECURITY.md) has one
+  since 1.5. `security.txt` on the relay and a response time somebody can commit
+  to are still missing.
 - **A public incident history** and advisories per version.
 
 Critical and high findings are fixed and revalidated before any audit is
@@ -476,21 +482,16 @@ Unchanged since v0.1, and for the same reasons:
 
 ### 15.1 What has to be fixed before anything is added
 
-**Letting the extension use the mix network.** Today it queries relays directly
-and a relay sees an address asking about a name. That is the difference between
-"a site that cannot track you" and "a site that cannot track you but the relay
-can". It needs the mix client ported to WebCrypto and the problem of an MV3
-service worker going to sleep solved; neither is trivial and both are
-necessary.
+**~~Letting the extension use the mix network.~~** Shipped in 1.3. It uses the
+relays the visitor has already allowed, and with fewer than two it asks directly
+and says so.
 
 **An external audit.** Of the composition, not the primitives. With scope,
 method and date published, and the result published whatever it is. Until that
 exists, everything this repository says rests only on this repository.
 
-**A reasoned decision about guard nodes.** Today the first hop is re-chosen on
-every request. Tor chose the other way after years of analysis. CAPSULE's
-decision was made by default, not by argument, and that needs correcting with
-analysis that either supports or reverses it.
+**~~A reasoned decision about guard nodes.~~** Made in 1.5, and it reversed what
+was there: [MIXNET.md](./MIXNET.md) §3.6.
 
 **Independent operators.** None of the above matters without relays in
 different jurisdictions that do not know each other. That is community work,

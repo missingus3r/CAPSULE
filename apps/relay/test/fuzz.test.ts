@@ -86,6 +86,17 @@ afterEach(async () => {
   await rm(storageDirectory, { recursive: true, force: true });
 });
 
+/**
+ * Which seeds to run. The same ones every time by default, so a failure here
+ * is a failure everywhere; the scheduled run starts somewhere new and goes on
+ * for longer. A failure prints its seed, and `CAPSULE_FUZZ_SEED` brings it back.
+ */
+function seeds(count: number): number[] {
+  const first = Number(process.env.CAPSULE_FUZZ_SEED ?? 1);
+  const rounds = Number(process.env.CAPSULE_FUZZ_ROUNDS ?? 1);
+  return Array.from({ length: count * rounds }, (_, index) => first + index);
+}
+
 function makeRandom(seed: number): () => number {
   let state = seed >>> 0 || 1;
   return () => {
@@ -122,7 +133,7 @@ function pick(random: () => number, values: unknown[]): unknown {
 describe("relay request fuzzing", () => {
   it("answers every malformed reservation with a client error", async () => {
     const server = app as FastifyInstance;
-    for (let seed = 1; seed <= 250; seed += 1) {
+    for (const seed of seeds(250)) {
       const random = makeRandom(seed * 2654435761);
       const payload: Record<string, unknown> = {
         encryptedManifest: pick(random, [
@@ -151,7 +162,7 @@ describe("relay request fuzzing", () => {
 
   it("answers every malformed announcement with a client error", async () => {
     const server = app as FastifyInstance;
-    for (let seed = 1; seed <= 200; seed += 1) {
+    for (const seed of seeds(200)) {
       const random = makeRandom(seed * 40_503);
       const response = await server.inject({
         method: "POST",

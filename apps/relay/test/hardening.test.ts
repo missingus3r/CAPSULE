@@ -133,7 +133,7 @@ async function create(
 
 function mixKey(app: FastifyInstance): Uint8Array {
   return new Uint8Array(
-    Buffer.from(app.capsuleIdentity.mixPublicKey, "base64url"),
+    Buffer.from(app.capsuleMix.keys.current.publicKey, "base64url"),
   );
 }
 

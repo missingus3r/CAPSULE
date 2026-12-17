@@ -1,6 +1,6 @@
 # CAPSULE: threat model
 
-**Status:** current for CAPSULE 1.4
+**Status:** current for CAPSULE 1.5
 **Date:** 2026-12-17
 **Scope:** protocol v1, v2 and v3; the web app, CLI, SDK, browser extension and
 reference relay
@@ -10,7 +10,8 @@ covers what changed in v0.2 (partial anonymisation, capsules without expiry, an
 open network), 13 covers v1.0 (`k`-of-`n` sharing, recovery, and the findings of
 the security review with their fixes), 14 the mix network of 1.1, 15 the
 `.capsule` sites of 1.2, and 16 the bridges, offline capsules and uniform
-manifests of 1.3. Section 17 covers the review behind 1.4.
+manifests of 1.3. Section 17 covers the review behind 1.4, and 18 what 1.5
+closed of what that review left open.
 
 ## 1. Executive summary
 
@@ -226,7 +227,7 @@ CAPSULE does not guarantee:
 | Use after the TTL                         | Validation before every read and an automatic cleaner                                                                                                                 | A malicious clock or relay, backups, or an earlier download make disappearance impossible to guarantee |
 | Storage abuse                             | Maximum size and TTL, reservations taken in the step that checks them, quotas that also cover the mix, unfinished uploads dropped after an hour, a floor of free disk | Botnets and distributed DDoS can overwhelm a single instance                                           |
 | Memory abuse through mailboxes            | A total number of messages, oldest-first eviction, expiry by the clock                                                                                                | A flood can push out messages somebody had not collected yet                                           |
-| Relay made to read its operator's network | Addresses filtered and resolved before connecting; no redirect is ever followed                                                                                       | DNS rebinding (§13.4), unless the host also blocks private ranges                                      |
+| Relay made to read its operator's network | The address being connected to is the one checked; no redirect is ever followed                                                                                       | A public address that forwards inwards, unless the host also blocks private ranges                     |
 | Sender/receiver correlation               | Tor, a VPN that keeps no logs or a public network; `--mix` once the network is large enough                                                                           | High on an ordinary connection; deliberately a non-guarantee at small network sizes                    |
 | Relay unavailable or censored             | Mirrors, `k`-of-`n` sharing, clear errors and chunked download                                                                                                        | No P2P; a censor who blocks every known relay blocks the network                                       |
 
@@ -350,7 +351,7 @@ an anonymity network.
 Limits that have to be said out loud:
 
 - Metadata stripping understands JPEG, PNG, WebP, ISO-BMFF containers, Office
-  and ODF, and PDF XMP packets. For anything else the file is sent
+  and ODF, and PDF XMP packets and `/Info`. For anything else the file is sent
   **unchanged** and the SDK reports it as unsupported. It must not be presented
   as "clean".
 - Padding protects the size, not the moment or the frequency. An observer who
@@ -458,11 +459,11 @@ a path to the secret**. That is desirable when the alternative is losing a
 capsule without expiry forever, and it is a risk when the passphrase is weak or
 the shares all end up in the same drawer.
 
-- The passphrase is derived with PBKDF2-HMAC-SHA-256 at 600,000 iterations. It
-  is the only password KDF available in Web Crypto on every platform CAPSULE
-  runs on. **Against an attacker with a GPU it is weaker than Argon2id**: a
-  short passphrase breaks. The format carries a KDF identifier so that a
-  memory-hard function can be added later without breaking what is stored.
+- The passphrase is stretched with Argon2id, 64 MiB and three passes, so that
+  each guess costs memory and a GPU gains little. **A short passphrase still
+  breaks**, more slowly. Blobs made before 1.5 used PBKDF2-HMAC-SHA-256 at
+  600,000 iterations, which is weaker against a GPU; they still open, and are
+  worth making again if the passphrase was not a long one.
 - Shamir shares carry no digest of the secret, precisely so that holding one
   share does not allow verifying guesses offline. Fewer than `k` shares reveal
   nothing, and that is a property of the construction rather than an assumption
@@ -533,20 +534,12 @@ secrets in logs.
 
 Listed because they are still there, not because they are acceptable forever.
 
-- **DNS rebinding.** The relay resolves a name and verifies the addresses
-  before connecting, but the platform does not allow pinning the connection to
-  the verified address. Between the check and the request, a name can start
-  resolving elsewhere. Closing it requires a custom connector; until then, an
-  operator hosting sensitive internal services should block private ranges for
-  the relay's process, which [RUN_A_RELAY.md](./RUN_A_RELAY.md) shows how to do.
-  The genesis relay does.
-- **A packet older than the replay window.** Each mix key is permanent, and a
-  relay remembers the packets it has seen for an hour by default. One recorded
-  and sent again after that is processed again. Closing it needs keys that
-  expire, which would also keep a stolen key from opening old traffic.
-- **PDF `/Info`.** XMP packets are blanked without moving a byte, but the
-  `/Info` dictionary can live inside a compressed object stream and is not
-  touched. The interface says so explicitly rather than calling the file clean.
+- **The last two days of a relay whose keys are stolen.** Mix keys last a day
+  and are destroyed a day later (§18). What was recorded within that time can
+  still be opened by whoever takes them.
+- **PDF `/Info` in a compressed object stream**, in an encrypted file or in a
+  signed one. Elsewhere it is blanked without moving a byte. The interface says
+  so explicitly rather than calling the file clean.
 - **Unsupported formats.** TIFF, exotic HEIF and proprietary containers are
   sent unchanged, and that is reported.
 - **The web application does not route through Tor by itself.** The CLI does with
@@ -621,11 +614,11 @@ put Tor underneath with `--tor --mix`. Since 1.4 the provider is never also the
 first hop when there is another relay to use.
 
 **The first hop sees your address.** Like a guard in Tor, and for the same
-reason. Unlike Tor, there are **no guard nodes** here: the first hop is chosen
-afresh on every request, which spreads the exposure across more nodes but also
-raises the probability of eventually touching a hostile one. It is a known
-trade-off and it is unresolved; Tor chose the other way after years of
-analysis, and that decision deserves revisiting here.
+reason. Since 1.5 a client enters through one relay for as long as it runs,
+instead of choosing again on every request: that had made meeting a hostile one
+a matter of sending enough. The relay it settles on sees the volume and timing
+of the whole session, and it is drawn again in the next one. The numbers and the
+reasoning are in [MIXNET.md](./MIXNET.md) §3.6.
 
 **Withholding packets is a weapon.** A node can delay or omit forwarding. The
 client sees a timeout, not an attack, and retries by another path. A node doing
@@ -666,9 +659,10 @@ In order, and none of them optional:
    measured correlation resistance.
 4. **External cryptographic review** of this composition, not only of the
    constructions it is made of.
-5. **A reasoned decision about guard nodes**, with the analysis behind it.
 
-Until those five exist, the correct phrase is "mix network", not "anonymity
+The fifth was a reasoned decision about guard nodes. It was made in 1.5.
+
+Until those four exist, the correct phrase is "mix network", not "anonymity
 network", and the interface says it that way.
 
 ## 15. `.capsule` sites (1.2)
@@ -862,17 +856,37 @@ and whom it talks to.
 | The mailbox relay could also be the entry                                                             | One relay seeing the same address ask and receive                         | It is never the entry when there is another                                                                 |
 | Sizes were exact unless the sender asked for padding                                                  | Telling files apart by size, and telling apart who asked                  | Padding is the default                                                                                      |
 
-**What this leaves open:**
+**What this left open**, with what 1.5 has closed since:
 
 - **There is one public relay**, so the mix network protects nobody yet. §14.5
   still applies in full.
-- **A name that changes its address between the check and the connection** can
-  still point a relay inwards. An operator with something to protect on the same
-  network should block private ranges for the relay's process, as
-  [RUN_A_RELAY.md](./RUN_A_RELAY.md) describes.
-- **Mix keys do not rotate.** Somebody who obtains a relay's key can open that
-  relay's layer of traffic recorded earlier.
-- **Cover traffic leaves at a fixed interval and only relays send it**, so a
-  client's activity is visible as activity.
+- ~~A name that changes its address between the check and the connection can
+  point a relay inwards.~~ Closed in 1.5.
+- ~~Mix keys do not rotate.~~ Closed in 1.5.
+- **Only relays send cover traffic**, so a client's activity is visible as
+  activity. That it left at a fixed interval was closed in 1.5.
 - **The genesis relay is one machine** whose name depends on a third party,
   sslip.io. New installs have no second door.
+
+## 18. What 1.5 closed
+
+Nothing here is a new finding. They are the items §13.4 and §17 had left open
+that only needed code.
+
+| Was open                                           | Now                                                                                                       | What remains of it                                                                                    |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| DNS rebinding                                      | The addresses that pass the check are the ones the socket gets; one private address among several refuses | A public host that forwards inwards. Blocking private ranges for the process is still the second lock |
+| A stolen mix key opened everything recorded before | Keys last a day and are destroyed a day later                                                             | Up to two days back. A copy of the disk, or of a backup, keeps a key its relay has destroyed          |
+| A packet could be repeated after an hour           | Remembered until the key that opens it is destroyed                                                       | Above half a million packets the oldest may be forgotten, never within the first hour                 |
+| The first hop was drawn on every request           | One for the whole session                                                                                 | Drawn again each session; it sees all of that session's volume                                        |
+| Cover traffic left on a beat                       | Random intervals                                                                                          | Clients still send none                                                                               |
+| Recovery passphrases used PBKDF2                   | Argon2id                                                                                                  | A short passphrase is still a short passphrase                                                        |
+| PDF author and dates were reported and not removed | Blanked in place                                                                                          | Compressed, encrypted and signed files, which are reported                                            |
+
+**Back up `identity.json`, not `mix-keys.json`.** The first is the relay's name
+and losing it loses the name. A copy of the second outlives the key it was meant
+to destroy; losing it costs the packets on their way and nothing else.
+
+**None of this changes §14.5.** There is one public relay. Until there are
+several, run by people who do not know each other, the mix network protects
+nobody, however good its keys are.

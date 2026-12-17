@@ -1,6 +1,6 @@
 # Run your own relay
 
-**Status:** operational guide for CAPSULE 1.4
+**Status:** operational guide for CAPSULE 1.5
 **Date:** 2026-08-30
 
 There is no registration, no allow-list and nobody to ask. A CAPSULE relay is
@@ -54,6 +54,12 @@ On its first start the relay generates its Ed25519 identity and writes it to
 `identity.json` in the data directory, with mode `0600`. That file **is** your
 relay's identity: lose it and the network sees a new relay. Back up the data
 directory, or at least that file.
+
+`mix-keys.json` is the opposite. It holds the keys your relay opens mix packets
+with, which it replaces every day and destroys a day after that, so that a key
+stolen tomorrow does not open what was recorded last week. A backup of it undoes
+that: leave it out. If it is lost the relay makes new ones, and the packets that
+were on their way are dropped.
 
 The data directory also holds `capsules/`, one directory per capsule, and
 `sites.json`, the `.capsule` records this relay serves. Both survive a restart.
@@ -203,8 +209,8 @@ including the ways they can be written in IPv6 (`[::ffff:7f00:1]` is
 you run the relay on a machine that also hosts internal services, isolating it
 on the network is still the prudent thing.
 
-With systemd that is one line in the relay's unit, which keeps holding if a name
-changes its address between the check and the connection:
+With systemd that is one line in the relay's unit. Since 1.5 the relay checks the
+address it is connecting to, so this is a second lock and not the only one:
 
 ```ini
 IPAddressDeny=169.254.0.0/16 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
@@ -453,7 +459,8 @@ of whoever uploaded it.
 
 ```bash
 CAPSULE_MIX_ENABLED=true              # the default
-CAPSULE_MIX_COVER_INTERVAL_MS=30000   # how often you emit a filler loop
+CAPSULE_MIX_COVER_INTERVAL_MS=30000   # how often you emit a filler loop, on average
+CAPSULE_MIX_KEY_LIFETIME_MS=86400000  # how long each key is used, then kept to open what is late
 CAPSULE_MIX_MAX_DELAY_MS=300000       # cap on the delay a sender may ask of you
 CAPSULE_MIX_MAX_QUEUED=2048           # packets you may be holding
 CAPSULE_MIX_RATE_LIMIT_MAX=12000      # mix traffic is not API traffic
@@ -575,7 +582,8 @@ only network there is.
 ## 12. Checklist before announcing yourself
 
 - [ ] Valid HTTPS and `CAPSULE_PUBLIC_URL` with the real origin.
-- [ ] `identity.json` backed up and mode `0600`.
+- [ ] `identity.json` backed up and mode `0600`; `mix-keys.json` left out of the
+      backup.
 - [ ] Data volume with monitored free space.
 - [ ] `CAPSULE_IP_BLIND=true` and a reverse proxy that does not log IPs.
 - [ ] Behind a proxy, `CAPSULE_TRUST_PROXY` with that proxy's address.

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_ARGON2_MEMORY_KIB,
   MINIMUM_PBKDF2_ITERATIONS,
+  argon2idKey,
   combineShares,
   decodeRecoveryBlob,
   decodeShare,
@@ -16,6 +18,9 @@ import {
   unwrapWithPassphrase,
   wrapWithPassphrase,
 } from "../src/index.js";
+
+const WRAPPED_BY_1_4 =
+  "capsule-recovery:eyJ2ZXJzaW9uIjoxLCJrZGYiOiJwYmtkZjItc2hhMjU2IiwiaXRlcmF0aW9ucyI6NjAwMDAwLCJzYWx0IjoiV2x4M1pXT1VBQm1UR1dPcE44MjJuQSIsIm5vbmNlIjoiVHR0ZDdTdnRSVWI2SkdNRiIsImNpcGhlcnRleHQiOiItUWNLWDFObWVESEZUSmp3MkMzTnJPLUFVZk5rb0JJWlBxU2oyN1RjZFE1THQxQUVLR3FkYmFWME5ROVQ4YjZiNDYtaWJ2QmdlclBvZDU3LWZBIn0";
 
 function pseudoRandom(length: number, seed = 7): Uint8Array {
   const bytes = new Uint8Array(length);
@@ -156,11 +161,12 @@ describe("Shamir secret sharing", () => {
 
 describe("passphrase recovery", () => {
   const iterations = MINIMUM_PBKDF2_ITERATIONS;
+  const older = { kdf: "pbkdf2-sha256", iterations } as const;
   const capability = "capsule-owner:eyJjYXBzdWxlSWQiOiJleGFtcGxlIn0";
 
   it("wraps and unwraps a capability", async () => {
     const blob = await wrapWithPassphrase(capability, "correcta caballo", {
-      iterations,
+      ...older,
       label: "cápsula del martes",
     });
     expect(blob).toMatch(/^capsule-recovery:/u);
@@ -171,9 +177,60 @@ describe("passphrase recovery", () => {
     );
   });
 
+  it("derives with Argon2id unless told otherwise", async () => {
+    const blob = decodeRecoveryBlob(
+      await wrapWithPassphrase(capability, "correcta caballo"),
+    );
+    expect(blob.kdf).toBe("argon2id");
+    expect(blob.memoryKiB).toBe(DEFAULT_ARGON2_MEMORY_KIB);
+    expect(DEFAULT_ARGON2_MEMORY_KIB).toBeGreaterThanOrEqual(19_456);
+  });
+
+  it("agrees with the reference Argon2id", async () => {
+    // RFC 9106 has no vector without a secret and associated data, so this one
+    // comes from the reference implementation's own test file: version 0x13,
+    // t=2, m=64 MiB, p=1, "password", "somesalt".
+    expect(
+      Buffer.from(
+        await argon2idKey("password", new TextEncoder().encode("somesalt"), {
+          memoryKiB: 65_536,
+          iterations: 2,
+        }),
+      ).toString("hex"),
+    ).toBe("09316115d5cf24ed5a15a31a3ba326e5cf32edc24702987c02b6566f61913cf7");
+  });
+
+  it("still opens what older versions wrapped", async () => {
+    // Written by 1.4, byte for byte.
+    await expect(
+      unwrapWithPassphrase(WRAPPED_BY_1_4, "correcta caballo"),
+    ).resolves.toBe(capability);
+  });
+
+  it("refuses a blob asking for less memory than it was made with", async () => {
+    const decoded = decodeRecoveryBlob(
+      await wrapWithPassphrase(capability, "correcta caballo"),
+    );
+    const altered = (change: object) =>
+      `capsule-recovery:${Buffer.from(
+        JSON.stringify({ ...decoded, ...change }),
+        "utf8",
+      ).toString("base64url")}`;
+    await expect(
+      unwrapWithPassphrase(altered({ memoryKiB: 19_456 }), "correcta caballo"),
+    ).rejects.toThrow("does not open");
+    // Nor one that would take the reader's whole memory to try.
+    expect(() =>
+      decodeRecoveryBlob(altered({ memoryKiB: 64 * 1024 * 1024 })),
+    ).toThrow("Invalid");
+    expect(() => decodeRecoveryBlob(altered({ memoryKiB: 8 }))).toThrow(
+      "Invalid",
+    );
+  });
+
   it("fails closed on a wrong passphrase", async () => {
     const blob = await wrapWithPassphrase(capability, "correcta caballo", {
-      iterations,
+      ...older,
     });
     await expect(unwrapWithPassphrase(blob, "incorrecta")).rejects.toThrow(
       "does not open",
@@ -182,6 +239,7 @@ describe("passphrase recovery", () => {
 
   it("refuses a downgraded iteration count", async () => {
     const blob = await wrapWithPassphrase(capability, "correcta caballo", {
+      ...older,
       iterations: iterations * 2,
     });
     const decoded = decodeRecoveryBlob(blob);

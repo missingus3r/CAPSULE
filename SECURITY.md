@@ -1,13 +1,17 @@
 # Security policy
 
-CAPSULE 1.0 has a frozen protocol, published test vectors and an internal
-security review. It has **not** received an independent audit. When one
-happens, its scope, method, date and remediation status will be published here.
+CAPSULE has a frozen protocol, published test vectors and two internal security
+reviews. It has **not** received an independent audit. When one happens, its
+scope, method, date and remediation status will be published here.
+
+Fixes go into the newest version. There are no older branches to update, so a
+relay that is behind is a relay to update.
 
 ## Reporting a vulnerability
 
-Do not place exploitable details in a public issue. Report them privately to
-the project owner and include:
+Do not place exploitable details in a public issue. Use
+[**Report a vulnerability**](https://github.com/missingus3r/CAPSULE/security/advisories/new),
+which only the maintainer can read, and include:
 
 - affected component and version;
 - reproduction steps or a minimal proof of concept;
@@ -15,8 +19,12 @@ the project owner and include:
 - likely impact;
 - any suggested mitigation.
 
-A public security contact will be added before the repository is published.
-Until then, this local repository is the coordination point.
+Please try it against a relay of your own, which takes a minute to start, and not
+against the public one: other people's capsules are on it.
+
+This is a small project with no promised response time. Once there is a fix it is
+released with an advisory saying what was possible, since when, and who found
+it, if they want to be named.
 
 ## In scope
 
@@ -44,8 +52,8 @@ Until then, this local repository is the coordination point.
 - recall of plaintext already downloaded by a recipient;
 - relay availability, or the availability of `k` of `n` relays;
 - protection when the share URL is disclosed;
-- removal of metadata from formats reported as unsupported, notably a PDF
-  `/Info` dictionary;
+- removal of metadata from formats reported as unsupported, or from a PDF that is
+  compressed, encrypted or signed where its author is kept;
 - safe operation over untrusted plain HTTP outside local development.
 
 ## Known residual risks
@@ -53,12 +61,10 @@ Until then, this local repository is the coordination point.
 These are tracked, not hidden. The reasoning for each is in
 [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) §13.4.
 
-- A hostname verified before a request may resolve elsewhere by the time the
-  request is made; pinning the connection to the verified address needs a
-  custom connector.
+- Whoever steals a relay's mix keys can open its layer of the last two days.
 - A PDF `/Info` dictionary may live inside a compressed object stream and is
-  not rewritten.
+  reported, not removed.
 - Proof of work and per-operator caps raise the cost of a Sybil attack on the
   relay directory; they do not prevent one.
-- PBKDF2 protects a recovery passphrase less well than a memory-hard function
-  would against an attacker with GPUs.
+- Recovery blobs made before 1.5 use PBKDF2, which protects a passphrase less well
+  than Argon2id against an attacker with GPUs.

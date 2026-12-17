@@ -1,7 +1,7 @@
 # CAPSULE's mix network
 
 **Status:** implemented and working; no external audit
-**Date:** 2026-12-17, for CAPSULE 1.4
+**Date:** 2026-12-17, for CAPSULE 1.5
 **Scope:** relays as mix nodes; the CLI, the web app and the extension as clients
 
 ## 1. First, because it changes everything else
@@ -141,12 +141,53 @@ see the request leave as well.
 
 ### 3.5 The cover traffic
 
-Every node sends packets to itself along random paths, at intervals. They end
-at a hop that discards them. To anyone watching a link between two nodes, they
+Every node sends packets to itself along random paths, after a random wait each
+time: at a fixed interval, whatever left off the beat would be real. They end at
+a hop that discards them. To anyone watching a link between two nodes, they
 are identical to real packets.
 
 Without this, a link that carries only real traffic tells an observer exactly
 when there is real traffic. With it, it tells them nothing.
+
+### 3.6 The way in
+
+The first relay on a path sees the client's address. Until 1.4 the client chose
+it again for every request, which had been a default rather than a decision.
+Since 1.5 a client keeps the same one for as long as it runs.
+
+What decides it is that a file is not one request. It is one for every 63 KiB,
+so 3 MB is about fifty, and each of them was a new draw. With a share _f_ of the
+relays watching, the chance that at least one of _r_ requests enters through one
+of them is 1 − (1 − _f_)^_r_ when choosing every time, and _f_ when not:
+
+| Requests | 5 % watching, new every time | 10 %, new every time | 20 %, new every time | Keeping one, whatever is sent |
+| -------- | ---------------------------- | -------------------- | -------------------- | ----------------------------- |
+| 1        | 5 %                          | 10 %                 | 20 %                 | 5 %, 10 %, 20 %               |
+| 10       | 40 %                         | 65 %                 | 89 %                 | 5 %, 10 %, 20 %               |
+| 50       | 92 %                         | 99.5 %               | ~100 %               | 5 %, 10 %, 20 %               |
+| 200      | ~100 %                       | ~100 %               | ~100 %               | 5 %, 10 %, 20 %               |
+
+Being seen once is what costs: a relay that knows the address and works with the
+one at the other end can pair the two. Choosing every time turns that into a
+certainty for everybody who sends enough; keeping one leaves most people never
+exposed and a few exposed for a whole session. It is the choice Tor made, for
+this reason.
+
+What it costs, and how far it goes:
+
+- **The relay you enter through sees all of your session's volume and timing**,
+  where each used to see a part. It still does not see what it is or who it is
+  for.
+- **It is never the destination nor your mailbox**, as long as there is another
+  relay. When a request is for that very relay, a second one is used and kept.
+- **It moves when it stops answering**, or after five replies in a row are lost,
+  which is seldom enough that dropping packets is a poor way to choose where
+  somebody enters.
+- **It is not remembered between sessions.** Tor keeps its guard for months. Here
+  that would mean a file on the device saying which relay its owner uses, and
+  with the network this small there is nothing to gain from it yet. So the table
+  applies to sessions: somebody who opens CAPSULE fifty times has drawn fifty
+  times. Worth revisiting when there are relays enough.
 
 ## 4. Using it
 
@@ -181,7 +222,8 @@ A relay is a mix node by default. There is nothing to install beyond the relay:
 
 ```bash
 CAPSULE_MIX_ENABLED=true              # the default
-CAPSULE_MIX_COVER_INTERVAL_MS=30000   # how often it emits a loop
+CAPSULE_MIX_COVER_INTERVAL_MS=30000   # how often it emits a loop, on average
+CAPSULE_MIX_KEY_LIFETIME_MS=86400000  # how long each key is used
 CAPSULE_MIX_MAX_DELAY_MS=300000       # cap on the delay a sender may ask for
 CAPSULE_MIX_MAX_QUEUED=2048           # packets it may be holding
 CAPSULE_MIX_MAILBOX_TTL_MS=3600000    # how long an unclaimed reply is kept
@@ -203,9 +245,9 @@ between the packet that came in and the one that went out.
 
 ## 5. What this network does not do
 
-1.4 closed a good part of this list. These no longer apply:
+1.4 and 1.5 closed a good part of this list. These no longer apply:
 
-| Was a limit until 1.4                                             | Now                                                                         |
+| Was a limit                                                       | Now                                                                         |
 | ----------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | A recorded packet worked once more after a relay restarted        | The record of packets already seen survives a restart                       |
 | The relay holding your mailbox could also be your way in          | It is never the first hop when there is another relay                       |
@@ -214,6 +256,10 @@ between the packet that came in and the one that went out.
 | Unread replies could fill a relay's memory and take it down       | There is a total, the oldest makes room, and they expire by the clock       |
 | Asking through the network skipped the limit on permanent storage | Everybody arriving through it shares one sender's allowance                 |
 | File sizes were exact unless the sender asked for padding         | Sizes are rounded up to a category by default, with or without this network |
+| A stolen key opened everything recorded before                    | Keys last a day and are destroyed a day later                               |
+| A recorded packet worked again after an hour                      | It is refused until its key is gone                                         |
+| Each request entered through a different relay                    | One relay for the whole session (§3.6)                                      |
+| Cover traffic left on a beat, which marked the rest as real       | It leaves at random intervals                                               |
 
 What is left, in order of what matters most.
 
@@ -232,16 +278,16 @@ nodes around yours and can suppress everyone else's traffic can isolate your
 packet. Cover loops and random path selection make this expensive; it is not
 solved, and it is an open problem in the literature.
 
-**It does not hide when you are active.** Relays send cover traffic, at a fixed
-interval, and only once they know another relay to send it through. Clients send
+**It does not hide when you are active.** Relays send cover traffic, and only
+once they know another relay to send it through. Clients send
 none. Whoever watches your connection sees when you use the network, though not
 for what.
 
-**It does not protect old traffic from a stolen key.** A relay's mix key is
-permanent. Somebody who records packets and later gets that key can open that
-relay's layer of them. For the same reason a packet recorded and sent again
-after the replay window, an hour by default, is processed again. Both need keys
-that expire.
+**It does not protect the last two days from a stolen key.** Somebody who
+records packets and gets into a relay can open its layer of what arrived while
+the keys found there were in use, which reaches back two days at most. Deleting
+a key from a disk is also only as good as the disk: a relay that matters should
+keep its data directory encrypted.
 
 **It does not resist Sybil on its own.** Proof of work on announcements and the
 cap per apparent operator make inventing nodes expensive. A resourced adversary
