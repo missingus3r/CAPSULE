@@ -17,49 +17,32 @@
  *    signature or a distinctive writing style survive all of this.
  */
 
-export type ScrubFormat =
-  "jpeg" | "png" | "webp" | "gif" | "iso-bmff" | "zip" | "pdf" | "unknown";
+import {
+  scrubChunks,
+  scrubFlac,
+  scrubFrames,
+  skipId3,
+  soundAt,
+} from "./scrub/audio.js";
+import {
+  TRAILING,
+  ascii,
+  cleaned,
+  concat,
+  hasContent,
+  sameBytes,
+  startsWith,
+  textEncoder,
+  unchanged,
+  viewOf,
+  type ScrubFormat,
+  type ScrubResult,
+} from "./scrub/common.js";
+import { scrubIsoBmff } from "./scrub/isobmff.js";
+import { scrubOgg } from "./scrub/ogg.js";
+import { orientationOnly, scrubTiff } from "./scrub/tiff.js";
 
-export interface ScrubResult {
-  bytes: Uint8Array;
-  /** Metadata containers that were removed. */
-  removed: string[];
-  /** Metadata detected but that this implementation cannot remove safely. */
-  remaining: string[];
-  /** False when the format is not understood and the bytes were left intact. */
-  supported: boolean;
-  format: ScrubFormat;
-}
-
-const textEncoder = new TextEncoder();
-
-function startsWith(bytes: Uint8Array, prefix: number[], at = 0): boolean {
-  if (bytes.length < at + prefix.length) return false;
-  return prefix.every((value, index) => bytes[at + index] === value);
-}
-
-function ascii(bytes: Uint8Array, offset: number, length: number): string {
-  let value = "";
-  for (let index = offset; index < offset + length; index += 1) {
-    value += String.fromCharCode(bytes[index] ?? 0);
-  }
-  return value;
-}
-
-function concat(parts: Uint8Array[]): Uint8Array {
-  const total = parts.reduce((sum, part) => sum + part.byteLength, 0);
-  const output = new Uint8Array(total);
-  let offset = 0;
-  for (const part of parts) {
-    output.set(part, offset);
-    offset += part.byteLength;
-  }
-  return output;
-}
-
-function unchanged(bytes: Uint8Array, format: ScrubFormat): ScrubResult {
-  return { bytes, removed: [], remaining: [], supported: false, format };
-}
+export type { ScrubFormat, ScrubResult };
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const PDF_SIGNATURE = [0x25, 0x50, 0x44, 0x46, 0x2d];
@@ -79,70 +62,126 @@ function detectFormat(bytes: Uint8Array): ScrubFormat {
   }
   if (bytes.length > 6 && ascii(bytes, 0, 3) === "GIF") return "gif";
   if (bytes.length > 12 && ascii(bytes, 4, 4) === "ftyp") return "iso-bmff";
-  return "unknown";
+  const start = ascii(bytes, 0, 12);
+  if (/^(?:II[*+]\0|MM\0[*+])/u.test(start)) return "tiff";
+  if (start.startsWith("OggS")) return "ogg";
+  if (/^(?:RIFF|RF64|BW64).{4}WAVE$/su.test(start)) return "wav";
+  if (/^FORM.{4}AIF[FC]$/su.test(start)) return "aiff";
+  const untagged = skipId3(bytes);
+  if (ascii(bytes, untagged ?? 0, 4) === "fLaC") return "flac";
+  // Behind a tag the sound is looked for with more patience than this.
+  if (untagged !== 0) return "mp3";
+  return soundAt(bytes, 0) ?? "unknown";
 }
 
 // --- JPEG -------------------------------------------------------------------
 
-const JPEG_APP_MARKERS_KEPT = new Set([0xe0]); // APP0/JFIF is structural.
+const EXIF_HEADER = textEncoder.encode("Exif\0\0");
+
+/**
+ * Application segments a decoder needs: JFIF, the interlacing of motion JPEG,
+ * and Adobe's note of how the colours are stored, without which a CMYK or an
+ * RGB picture comes out in the wrong ones.
+ */
+function isStructuralSegment(marker: number, payload: Uint8Array): boolean {
+  if (marker === 0xe0) return /^(?:JFIF|AVI1)/u.test(ascii(payload, 0, 4));
+  return marker === 0xee && ascii(payload, 0, 5) === "Adobe";
+}
+
+const isDisposable = (marker: number): boolean =>
+  marker === 0xfe || (marker >= 0xe0 && marker <= 0xef);
+
+/** Markers, besides the disposable ones, that can follow a scan. */
+const AFTER_A_SCAN = new Set([0xc4, 0xcc, 0xd9, 0xda, 0xdb, 0xdc, 0xdd]);
+
+/** Where the compressed data of a scan stops, at the marker that ends it. */
+function endOfScan(bytes: Uint8Array, from: number): number {
+  for (let at = from; at + 1 < bytes.length; at += 1) {
+    if (bytes[at] !== 0xff) continue;
+    const marker = bytes[at + 1] as number;
+    if (AFTER_A_SCAN.has(marker) || isDisposable(marker)) return at;
+  }
+  return bytes.length;
+}
+
+/** What takes the place of a segment that says something about somebody. */
+function replacementFor(marker: number, payload: Uint8Array): Uint8Array {
+  const kept =
+    marker === 0xe1 && startsWith(payload, EXIF_HEADER)
+      ? orientationOnly(payload)
+      : undefined;
+  if (!kept) return new Uint8Array(0);
+  const length = 2 + EXIF_HEADER.length + kept.length;
+  return concat([
+    Uint8Array.of(0xff, marker, length >> 8, length & 0xff),
+    EXIF_HEADER,
+    kept,
+  ]);
+}
 
 function scrubJpeg(bytes: Uint8Array): ScrubResult {
   const parts: Uint8Array[] = [bytes.subarray(0, 2)];
   const removed = new Set<string>();
   let offset = 2;
+  let scanning = false;
 
   while (offset + 1 < bytes.length) {
-    if (bytes[offset] !== 0xff) return unchanged(bytes, "jpeg");
     let markerOffset = offset;
     while (bytes[markerOffset] === 0xff) markerOffset += 1; // Fill bytes.
     const marker = bytes[markerOffset];
     if (marker === undefined) break;
 
-    if (marker === 0xd9 || marker === 0xda) {
-      // End of image, or start of scan: copy the remainder verbatim.
-      parts.push(bytes.subarray(offset));
+    if (markerOffset > offset && marker === 0xd9) {
+      // A phone can keep a second picture after this one, with a position of
+      // its own, and no program that shows the first would mention it.
+      const end = markerOffset + 1;
+      parts.push(bytes.subarray(offset, end));
+      if (hasContent(bytes, end, bytes.length)) removed.add(TRAILING);
       offset = bytes.length;
       break;
     }
-    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) {
+    if (
+      markerOffset > offset &&
+      (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8))
+    ) {
       parts.push(bytes.subarray(offset, markerOffset + 1));
       offset = markerOffset + 1;
       continue;
     }
 
+    if (markerOffset > offset && marker === 0xda) scanning = true;
     const lengthOffset = markerOffset + 1;
-    if (lengthOffset + 1 >= bytes.length) return unchanged(bytes, "jpeg");
     const length =
       ((bytes[lengthOffset] ?? 0) << 8) | (bytes[lengthOffset + 1] ?? 0);
-    if (length < 2) return unchanged(bytes, "jpeg");
-    const end = lengthOffset + length;
-    if (end > bytes.length) return unchanged(bytes, "jpeg");
-
-    const isApplicationSegment = marker >= 0xe0 && marker <= 0xef;
-    const isComment = marker === 0xfe;
-    if (
-      (isApplicationSegment && !JPEG_APP_MARKERS_KEPT.has(marker)) ||
-      isComment
-    ) {
-      removed.add(
-        isComment
-          ? "comentario JPEG"
-          : `segmento APP${(marker - 0xe0).toString(16).toUpperCase()}`,
-      );
-    } else {
-      parts.push(bytes.subarray(offset, end));
+    let end = lengthOffset + length;
+    if (markerOffset === offset || length < 2 || end > bytes.length) {
+      // Half of a damaged picture can still be seen, so from here on it stays
+      // as it is. Before it starts there is nothing to save.
+      if (scanning) break;
+      return unchanged(bytes, "jpeg");
     }
+    if (marker === 0xda) end = endOfScan(bytes, end);
+
+    const segment = bytes.subarray(offset, end);
+    const payload = bytes.subarray(lengthOffset + 2, end);
     offset = end;
+    if (!isDisposable(marker) || isStructuralSegment(marker, payload)) {
+      parts.push(segment);
+      continue;
+    }
+    const replacement = replacementFor(marker, payload);
+    parts.push(replacement);
+    if (sameBytes(segment, replacement)) continue;
+    removed.add(
+      marker === 0xfe
+        ? "comentario JPEG"
+        : `segmento APP${(marker - 0xe0).toString(16).toUpperCase()}`,
+    );
   }
 
+  if (!scanning) return unchanged(bytes, "jpeg");
   if (offset < bytes.length) parts.push(bytes.subarray(offset));
-  return {
-    bytes: removed.size > 0 ? concat(parts) : bytes,
-    removed: [...removed],
-    remaining: [],
-    supported: true,
-    format: "jpeg",
-  };
+  return cleaned(bytes, () => concat(parts), "jpeg", removed);
 }
 
 // --- PNG --------------------------------------------------------------------
@@ -154,7 +193,24 @@ const PNG_METADATA_CHUNKS = new Set([
   "eXIf",
   "tIME",
   "dSIG",
+  // Content credentials: who made the picture and with what, signed.
+  "caBX",
 ]);
+
+function pngChunk(type: string, data: Uint8Array): Uint8Array {
+  const chunk = concat([
+    new Uint8Array(4),
+    textEncoder.encode(type),
+    data,
+    new Uint8Array(4),
+  ]);
+  viewOf(chunk).setUint32(0, data.length);
+  viewOf(chunk).setUint32(
+    chunk.length - 4,
+    crc32(chunk.subarray(4, chunk.length - 4)),
+  );
+  return chunk;
+}
 
 function scrubPng(bytes: Uint8Array): ScrubResult {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -169,73 +225,87 @@ function scrubPng(bytes: Uint8Array): ScrubResult {
     if (!Number.isSafeInteger(end) || end > bytes.length) {
       return unchanged(bytes, "png");
     }
-    if (PNG_METADATA_CHUNKS.has(type)) removed.add(`chunk ${type}`);
-    else parts.push(bytes.subarray(offset, end));
+    const chunk = bytes.subarray(offset, end);
+    const turned =
+      type === "eXIf"
+        ? orientationOnly(bytes.subarray(offset + 8, end - 4))
+        : undefined;
+    const kept = turned ? pngChunk(type, turned) : undefined;
+    if (!PNG_METADATA_CHUNKS.has(type)) parts.push(chunk);
+    else if (kept) parts.push(kept);
+    if (PNG_METADATA_CHUNKS.has(type) && !(kept && sameBytes(chunk, kept))) {
+      removed.add(`chunk ${type}`);
+    }
     offset = end;
-    if (type === "IEND") break;
+    if (type === "IEND") {
+      if (hasContent(bytes, end, bytes.length)) removed.add(TRAILING);
+      offset = bytes.length;
+    }
   }
 
   if (offset < bytes.length) parts.push(bytes.subarray(offset));
-  return {
-    bytes: removed.size > 0 ? concat(parts) : bytes,
-    removed: [...removed],
-    remaining: [],
-    supported: true,
-    format: "png",
-  };
+  return cleaned(bytes, () => concat(parts), "png", removed);
 }
 
 // --- WebP -------------------------------------------------------------------
 
+const WEBP_EXIF_FLAG = 0b1000;
+const WEBP_XMP_FLAG = 0b0100;
+
 function scrubWebp(bytes: Uint8Array): ScrubResult {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const parts: Uint8Array[] = [];
+  const view = viewOf(bytes);
+  const parts: Uint8Array[] = [bytes.slice(0, 12)];
   const removed = new Set<string>();
+  let features: Uint8Array | undefined;
+  let turned = false;
   let offset = 12;
 
   while (offset + 8 <= bytes.length) {
     const type = ascii(bytes, offset, 4);
     const length = view.getUint32(offset + 4, true);
-    const padded = length + (length % 2);
-    const end = offset + 8 + padded;
-    if (!Number.isSafeInteger(end) || end > bytes.length) {
-      return unchanged(bytes, "webp");
-    }
-    if (type === "EXIF" || type === "XMP ") {
-      removed.add(`chunk ${type.trim()}`);
-    } else if (type === "VP8X" && length >= 1) {
-      // Clear the EXIF and XMP presence flags so decoders stay consistent.
-      const chunk = bytes.slice(offset, end);
-      chunk[8] = (chunk[8] ?? 0) & ~0b0000_1100;
-      parts.push(chunk);
-    } else {
-      parts.push(bytes.subarray(offset, end));
-    }
+    const end = offset + 8 + length + (length % 2);
+    if (end > bytes.length) return unchanged(bytes, "webp");
+    const chunk = bytes.subarray(offset, end);
     offset = end;
+
+    if (type === "VP8X" && length >= 1) {
+      features = chunk.slice();
+      parts.push(features);
+      continue;
+    }
+    if (type !== "EXIF" && type !== "XMP ") {
+      parts.push(chunk);
+      continue;
+    }
+    // Only a file that declares its features can have EXIF among them.
+    const kept =
+      type === "EXIF" && features && !turned
+        ? orientationOnly(chunk.subarray(8, 8 + length))
+        : undefined;
+    const replacement = kept
+      ? concat([chunk.slice(0, 4), Uint8Array.of(kept.length, 0, 0, 0), kept])
+      : new Uint8Array(0);
+    if (kept) turned = true;
+    parts.push(replacement);
+    if (!sameBytes(chunk, replacement)) removed.add(`chunk ${type.trim()}`);
   }
 
-  if (removed.size === 0) {
-    return {
-      bytes,
-      removed: [],
-      remaining: [],
-      supported: true,
-      format: "webp",
-    };
-  }
-
-  const body = concat(parts);
-  const output = new Uint8Array(12 + body.byteLength);
-  output.set(bytes.subarray(0, 12), 0);
-  output.set(body, 12);
-  new DataView(output.buffer).setUint32(4, output.byteLength - 8, true);
-  return {
-    bytes: output,
-    removed: [...removed],
-    remaining: [],
-    supported: true,
-    format: "webp",
-  };
+  return cleaned(
+    bytes,
+    () => {
+      // The flags have to agree with what is left, or decoders complain.
+      if (features) {
+        features[8] =
+          ((features[8] as number) & ~(WEBP_EXIF_FLAG | WEBP_XMP_FLAG)) |
+          (turned ? WEBP_EXIF_FLAG : 0);
+      }
+      const output = concat(parts);
+      viewOf(output).setUint32(4, output.length - 8, true);
+      return output;
+    },
+    "webp",
+    removed,
+  );
 }
 
 // --- GIF --------------------------------------------------------------------
@@ -266,7 +336,8 @@ function scrubGif(bytes: Uint8Array): ScrubResult {
   while (offset < bytes.length) {
     const marker = bytes[offset];
     if (marker === 0x3b) {
-      parts.push(bytes.subarray(offset));
+      parts.push(bytes.subarray(offset, offset + 1));
+      if (hasContent(bytes, offset + 1, bytes.length)) removed.add(TRAILING);
       offset = bytes.length;
       break;
     }
@@ -309,94 +380,6 @@ function scrubGif(bytes: Uint8Array): ScrubResult {
     remaining: [],
     supported: true,
     format: "gif",
-  };
-}
-
-// --- ISO base media (MP4, MOV, HEIC, AVIF) ----------------------------------
-
-/**
- * Metadata boxes are overwritten in place with `free` boxes of exactly the
- * same size rather than deleted. Sample tables (`stco`/`co64`) store absolute
- * file offsets, so removing bytes anywhere before the media data would break
- * playback; padding keeps every offset valid.
- */
-function scrubIsoBmff(bytes: Uint8Array): ScrubResult {
-  const output = bytes.slice();
-  const view = new DataView(
-    output.buffer,
-    output.byteOffset,
-    output.byteLength,
-  );
-  const removed = new Set<string>();
-  const remaining = new Set<string>();
-  let malformed = false;
-
-  const blank = (start: number, end: number, label: string): void => {
-    view.setUint32(start, end - start);
-    output[start + 4] = 0x66; // f
-    output[start + 5] = 0x72; // r
-    output[start + 6] = 0x65; // e
-    output[start + 7] = 0x65; // e
-    output.fill(0, start + 8, end);
-    removed.add(label);
-  };
-
-  const walk = (start: number, end: number, depth: number): void => {
-    let offset = start;
-    while (offset + 8 <= end) {
-      let size = view.getUint32(offset);
-      let headerBytes = 8;
-      if (size === 1) {
-        if (offset + 16 > end) {
-          malformed = true;
-          return;
-        }
-        const high = view.getUint32(offset + 8);
-        const low = view.getUint32(offset + 12);
-        size = high * 2 ** 32 + low;
-        headerBytes = 16;
-      } else if (size === 0) {
-        size = end - offset;
-      }
-      if (size < headerBytes || offset + size > end) {
-        malformed = true;
-        return;
-      }
-      const type = ascii(output, offset + 4, 4);
-      const boxEnd = offset + size;
-
-      if (type === "udta") {
-        blank(offset, boxEnd, "caja udta (autor, GPS, dispositivo)");
-      } else if (type === "uuid") {
-        blank(offset, boxEnd, "caja uuid (XMP)");
-      } else if (type === "meta" && depth > 0) {
-        // A `meta` box inside `moov` or a track holds tags. At the top level
-        // of HEIC/AVIF it holds the image itself, so it is never touched.
-        blank(offset, boxEnd, "caja meta");
-      } else if (
-        type === "moov" ||
-        type === "trak" ||
-        type === "mdia" ||
-        type === "minf"
-      ) {
-        walk(offset + headerBytes, boxEnd, depth + 1);
-      } else if (type === "meta" && depth === 0) {
-        remaining.add("caja meta de nivel superior (estructura del archivo)");
-      }
-
-      offset = boxEnd;
-    }
-  };
-
-  walk(0, output.byteLength, 0);
-  if (malformed) return unchanged(bytes, "iso-bmff");
-
-  return {
-    bytes: removed.size > 0 ? output : bytes,
-    removed: [...removed],
-    remaining: [...remaining],
-    supported: true,
-    format: "iso-bmff",
   };
 }
 
@@ -823,12 +806,24 @@ export function scrubFileMetadata(bytes: Uint8Array): ScrubResult {
       return scrubWebp(bytes);
     case "gif":
       return scrubGif(bytes);
+    case "tiff":
+      return scrubTiff(bytes);
     case "iso-bmff":
       return scrubIsoBmff(bytes);
     case "zip":
       return scrubZip(bytes);
     case "pdf":
       return scrubPdf(bytes);
+    case "mp3":
+    case "aac":
+      return scrubFrames(bytes);
+    case "flac":
+      return scrubFlac(bytes);
+    case "ogg":
+      return scrubOgg(bytes);
+    case "wav":
+    case "aiff":
+      return scrubChunks(bytes);
     default:
       return unchanged(bytes, "unknown");
   }
@@ -856,11 +851,23 @@ const EXTENSION_BY_MIME: Record<string, string> = {
   "image/webp": "webp",
   "image/gif": "gif",
   "image/heic": "heic",
+  "image/heif": "heif",
+  "image/tiff": "tif",
   "image/avif": "avif",
   "application/pdf": "pdf",
   "video/mp4": "mp4",
   "video/quicktime": "mov",
   "audio/mpeg": "mp3",
+  "audio/mp4": "m4a",
+  "audio/x-m4a": "m4a",
+  "audio/aac": "aac",
+  "audio/flac": "flac",
+  "audio/x-flac": "flac",
+  "audio/ogg": "ogg",
+  "audio/wav": "wav",
+  "audio/x-wav": "wav",
+  "audio/aiff": "aiff",
+  "audio/x-aiff": "aiff",
   "text/plain": "txt",
   "application/zip": "zip",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
