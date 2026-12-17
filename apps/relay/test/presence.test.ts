@@ -174,6 +174,12 @@ describe("the page it is drawn on", () => {
     ).not.toContain("Genesis relay");
   });
 
+  it("carries its own icon, so a tab is recognisable with nothing to fetch", async () => {
+    expect(await page()).toMatch(
+      /<link rel="icon" type="image\/svg\+xml" href="data:image\/svg\+xml,[^"]+"/u,
+    );
+  });
+
   it("does not let a nickname write markup into the page", async () => {
     const html = await page({
       relayId: "another-id",

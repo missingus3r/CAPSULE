@@ -47,7 +47,8 @@ From a review of the whole system. Anybody running a relay should update.
   exposed.
 - **The relay's `/realtime` page says which relay it is**: its name, its full
   identifier, the version it runs and a link to the source. The genesis relay
-  is marked by its identifier rather than by the name it gives itself.
+  is marked by its identifier rather than by the name it gives itself. The
+  page carries the CAPSULE mark as its icon.
 - **The app shows its version**, at the foot of the page. What a relay
   announces, what the CLI prints and what the app shows come from one place.
 - **The request log names the route, not the path.** A path names the capsule,

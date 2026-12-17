@@ -40,6 +40,14 @@ function isGenesis(relayId: string): boolean {
   return parseSeedRefs(DEFAULT_SEEDS).some((seed) => seed.relayId === relayId);
 }
 
+/**
+ * The CAPSULE mark, inside the page rather than beside it: the relay serves no
+ * files, and a path of its own would be one more thing to mount behind a proxy.
+ */
+const ICON = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="116" fill="#183f37"/><g transform="rotate(-35 256 256)"><rect x="118" y="202" width="276" height="108" rx="54" fill="#f6f0e5"/><path d="M256 202h84a54 54 0 0 1 0 108h-84z" fill="#ef7959"/><path d="M256 202v108" stroke="#183f37" stroke-width="12"/></g></svg>',
+)}`;
+
 export interface RealtimePageRelay {
   relayId: string;
   nickname?: string | undefined;
@@ -54,7 +62,8 @@ export function realtimePage(relay: RealtimePageRelay): string {
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
-    <title>CAPSULE</title>
+    <title>${name} &middot; CAPSULE</title>
+    <link rel="icon" type="image/svg+xml" href="${ICON}" />
     <style>
       :root { color-scheme: light dark; --ink:#18352f; --muted:#6b7772; --faint:#9aa5a0; --bg:#f3efe6; --card:#fffdf8; --line:rgba(27,62,54,.13); --accent:#ef7959 }
       @media (prefers-color-scheme: dark) {
