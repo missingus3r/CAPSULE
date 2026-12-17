@@ -2,6 +2,8 @@ import {
   normalizeRelayUrl,
   originsOf,
   readSettings,
+  scriptsAllowed,
+  setReadingOnly,
   writeSettings,
 } from "./settings.js";
 
@@ -12,6 +14,7 @@ const forgetForm = document.getElementById("forget") as HTMLFormElement;
 const urlInput = document.getElementById("url") as HTMLInputElement;
 const status = document.getElementById("status") as HTMLElement;
 const mixToggle = document.getElementById("mix") as HTMLInputElement;
+const readingToggle = document.getElementById("reading") as HTMLInputElement;
 
 function empty(text: string): HTMLLIElement {
   const item = document.createElement("li");
@@ -23,6 +26,7 @@ function empty(text: string): HTMLLIElement {
 async function draw(): Promise<void> {
   const settings = await readSettings();
   mixToggle.checked = settings.mix;
+  readingToggle.checked = settings.readingOnly;
 
   relayList.replaceChildren();
   if (settings.relays.length === 0) {
@@ -90,7 +94,7 @@ async function draw(): Promise<void> {
     const version = document.createElement("span");
     version.style.flex = "0 0 auto";
     version.textContent = `v${settings.pins[name]}${
-      settings.scriptSites.includes(name) ? " · scripts on" : ""
+      scriptsAllowed(settings, name) ? " · scripts on" : ""
     }`;
     item.append(label, version);
     pinList.append(item);
@@ -128,6 +132,10 @@ addForm.addEventListener("submit", (event) => {
 
 mixToggle.addEventListener("change", () => {
   void writeSettings({ mix: mixToggle.checked });
+});
+
+readingToggle.addEventListener("change", () => {
+  void setReadingOnly(readingToggle.checked).then(draw);
 });
 
 forgetForm.addEventListener("submit", (event) => {

@@ -41,6 +41,14 @@ export interface Settings {
    * lay a path through.
    */
   mix: boolean;
+  /**
+   * Runs no site's scripts, with no exceptions.
+   *
+   * Scripts are already off everywhere they were not allowed. This is for
+   * somebody who does not want the question: a page that asks nicely, or a
+   * click in a hurry, cannot turn them on while this is.
+   */
+  readingOnly: boolean;
 }
 
 const DEFAULTS: Settings = {
@@ -48,6 +56,7 @@ const DEFAULTS: Settings = {
   pins: {},
   scriptSites: [],
   mix: true,
+  readingOnly: false,
 };
 
 export async function readSettings(): Promise<Settings> {
@@ -64,11 +73,31 @@ export async function readSettings(): Promise<Settings> {
       ? (stored.scriptSites as string[])
       : [],
     mix: typeof stored.mix === "boolean" ? stored.mix : DEFAULTS.mix,
+    readingOnly: stored.readingOnly === true,
   };
 }
 
 export async function writeSettings(patch: Partial<Settings>): Promise<void> {
   await chrome.storage.local.set(patch);
+}
+
+export function scriptsAllowed(settings: Settings, name: string): boolean {
+  return !settings.readingOnly && settings.scriptSites.includes(name);
+}
+
+export async function allowScripts(name: string, on: boolean): Promise<void> {
+  const { readingOnly, scriptSites } = await readSettings();
+  if (on && readingOnly) return;
+  const others = scriptSites.filter((entry) => entry !== name);
+  await writeSettings({ scriptSites: on ? [...others, name] : others });
+}
+
+/**
+ * The permissions given so far go when it is turned on, so turning it off
+ * starts from nothing allowed instead of from decisions nobody remembers.
+ */
+export async function setReadingOnly(on: boolean): Promise<void> {
+  await writeSettings({ readingOnly: on, ...(on ? { scriptSites: [] } : {}) });
 }
 
 /** Turns relay URLs into the host permission patterns Chrome wants. */

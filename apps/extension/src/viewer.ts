@@ -15,8 +15,10 @@ import {
 } from "./render.js";
 import {
   DEFAULT_RELAYS,
+  allowScripts as rememberScripts,
   originsOf,
   readSettings,
+  scriptsAllowed,
   writeSettings,
   type Settings,
 } from "./settings.js";
@@ -282,11 +284,19 @@ async function present(
     return;
   }
 
-  const allowScripts = settings.scriptSites.includes(target.name);
+  const allowScripts = scriptsAllowed(settings, target.name);
   bar.hidden = false;
   siteNameLabel.textContent = `${target.name}/${target.path === "index.html" ? "" : target.path}`;
   badge.textContent = `verified · v${sequence}`;
-  scriptsButton.textContent = allowScripts ? "Scripts on" : "Scripts off";
+  scriptsButton.disabled = settings.readingOnly;
+  scriptsButton.textContent = settings.readingOnly
+    ? "Reading only"
+    : allowScripts
+      ? "Scripts on"
+      : "Scripts off";
+  scriptsButton.title = settings.readingOnly
+    ? "No site can run scripts. Change it in the settings."
+    : "";
 
   if (!file.type.startsWith("text/html")) {
     // Anything that is not a page is shown on its own, still from a data URL,
@@ -498,14 +508,14 @@ scriptsButton.addEventListener("click", () => {
     const { target } = readHash();
     if (!target) return;
     const settings = await readSettings();
-    const on = settings.scriptSites.includes(target.name);
-    await writeSettings({
-      scriptSites: on
-        ? settings.scriptSites.filter((name) => name !== target.name)
-        : [...settings.scriptSites, target.name],
-    });
+    await rememberScripts(target.name, !scriptsAllowed(settings, target.name));
     location.reload();
   })();
+});
+
+// A page that is already open has to obey too, not only the next one.
+chrome.storage.onChanged.addListener((changes) => {
+  if (changes.readingOnly) location.reload();
 });
 
 window.addEventListener("hashchange", () => location.reload());
