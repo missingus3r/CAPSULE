@@ -26,6 +26,16 @@ This is a small project with no promised response time. Once there is a fix it i
 released with an advisory saying what was possible, since when, and who found
 it, if they want to be named.
 
+## Checking a download
+
+Releases since 1.6 are signed by the workflow that builds them:
+
+```bash
+gh attestation verify <file> --repo missingus3r/CAPSULE
+```
+
+A file that fails this did not come from here, whatever page it was on.
+
 ## In scope
 
 - capsule confidentiality or authentication failures;
@@ -54,6 +64,8 @@ it, if they want to be named.
 - protection when the share URL is disclosed;
 - removal of metadata from formats reported as unsupported, or from a PDF that is
   compressed, encrypted or signed where its author is kept;
+- removal of what is part of the picture or the sound: colour profiles, encoder
+  marks, sensor noise, watermarks;
 - safe operation over untrusted plain HTTP outside local development.
 
 ## Known residual risks

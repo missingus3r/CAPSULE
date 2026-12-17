@@ -12,9 +12,8 @@
  *
  * - **A relay cannot lie about a site**, only refuse to answer. It has no key,
  *   so a forged record fails verification at the visitor.
- * - **A relay cannot read a site**, because the capability lives in the record
- *   and the record is what it stores. That is a real trade: anyone who can
- *   fetch the record can read the site. A `.capsule` site is public by
+ * - **Anybody can read a site, relays included**, because the capability lives
+ *   in the record and the record is what they store and hand out. A `.capsule` site is public by
  *   construction. Publishing something private means not publishing a record.
  */
 

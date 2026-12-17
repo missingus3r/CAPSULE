@@ -143,6 +143,8 @@ describe("what a censor sees when probing a bridge", () => {
     for (const path of [
       "/v1/info",
       "/.well-known/security.txt",
+      "/llms.txt",
+      "/robots.txt",
       "/v1/peers",
       "/v1/config",
       "/health",

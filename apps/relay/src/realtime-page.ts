@@ -64,6 +64,7 @@ export function realtimePage(relay: RealtimePageRelay): string {
     <meta name="robots" content="noindex" />
     <title>${name} &middot; CAPSULE</title>
     <link rel="icon" type="image/svg+xml" href="${ICON}" />
+    <link rel="alternate" type="text/plain" title="Guide for agents" href="llms.txt" />
     <style>
       :root { color-scheme: light dark; --ink:#18352f; --muted:#6b7772; --faint:#9aa5a0; --bg:#f3efe6; --card:#fffdf8; --line:rgba(27,62,54,.13); --accent:#ef7959 }
       @media (prefers-color-scheme: dark) {
@@ -135,7 +136,8 @@ export function realtimePage(relay: RealtimePageRelay): string {
       <p class="since" id="since"></p>
       <p class="about">
         CAPSULE v${CAPSULE_VERSION} &middot;
-        <a href="${CAPSULE_REPOSITORY}" rel="noreferrer noopener">source code</a>
+        <a href="${CAPSULE_REPOSITORY}" rel="noreferrer noopener">source code</a> &middot;
+        <a href="llms.txt">guide for agents</a>
       </p>
     </main>
     <script>

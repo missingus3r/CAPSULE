@@ -7,7 +7,7 @@ files with no account and no identity attached, and stay reachable when the
 Internet is not. If you already pay to be online, what is inside it should not
 be for sale.
 
-📄 [Live site](https://missingus3r.github.io/CAPSULE/) · 🔒 [Threat model](docs/THREAT_MODEL.md) · 📊 [Compared to 21 other networks](docs/COMPARISON.md)
+📄 [Live site](https://missingus3r.github.io/CAPSULE/) · 🤖 [Guide for agents](AGENTS.md) · 🔒 [Threat model](docs/THREAT_MODEL.md) · 📊 [Compared to 21 other networks](docs/COMPARISON.md)
 
 ---
 
@@ -125,7 +125,8 @@ verified: [docs/COMPARISON.md](docs/COMPARISON.md).
 If you use Claude Code, Codex or anything like them, one line does each of
 these. **Read the repository before running it** is the first one on purpose:
 you are about to run code from a stranger on the internet, and an agent is good
-at telling you what it does before it does it.
+at telling you what it does before it does it. [AGENTS.md](AGENTS.md) is written
+for it: the commands, what to ask first and what is a secret.
 
 **Check whether this is safe to run**
 
@@ -188,7 +189,8 @@ node apps/cli/dist/index.js send ./secret.pdf --anonymous --ttl 24h
 
 It prints two things:
 
-- a **share URL**: give it to the recipient, who needs nothing installed;
+- a **share URL**: give it to the recipient, who opens it with the command below
+  or with the web app on their own machine;
 - a **deletion capability**: keep it; it removes the capsule early.
 
 ```bash
@@ -543,7 +545,8 @@ Encryption hides what you send, not where you send it from. While the network is
 this small, that part is up to how you connect. Add `--anonymous` to any of
 these:
 
-- **Through Tor**, the most complete: `--tor` in the CLI, with Tor running, or
+- **Through Tor** ([download it here](https://www.torproject.org/download/)), the
+  most complete: `--tor` in the CLI, with Tor running, or
   the web app opened in Tor Browser. The relay sees a Tor address instead of
   yours. Tor Browser does not open pages served from your own computer, so with
   a local web app use the CLI.
@@ -591,10 +594,11 @@ node apps/cli/dist/index.js combine "capsule-share:…" "capsule-share:…"
 
 ### Anonymisation, one switch at a time
 
-The size is hidden unless you pass `--no-pad`. `--scrub` removes embedded metadata (EXIF and GPS from
-JPEG, text chunks from PNG, author and dates from PDF, author and company from Office files,
-and it _reports_ what it could not remove instead of silently skipping it),
-`--hide-name` replaces the filename and mime type, `--jitter <ms>` spaces the
+The size is hidden unless you pass `--no-pad`. `--scrub` removes embedded metadata: EXIF and GPS from
+photographs (JPEG, PNG, WebP, GIF, TIFF, HEIF and AVIF), the place and the date from MP4 and MOV, the tags
+of audio files, author and dates from PDF, author and company from Office files. It _reports_ what it
+could not remove instead of silently skipping it.
+`--hide-name` replaces the filename and mime type, and `--jitter <ms>` spaces the
 uploads. `--anonymous` turns on all of them.
 
 ---
@@ -629,7 +633,8 @@ npm run diagrams    # regenerate the SVGs and re-inline them into the showcase
 
 `npm run vectors` regenerates the protocol byte vectors, if that changes the
 file, the protocol changed. `npm run release` produces `release/SHA256SUMS` and a
-CycloneDX SBOM.
+CycloneDX SBOM. Run at the tag of a version, on any system, it gives the sums
+published with [that release](https://github.com/missingus3r/CAPSULE/releases).
 
 For production, serve the web app over HTTPS with
 `Content-Security-Policy: frame-ancestors 'none'`, `Referrer-Policy: no-referrer`
@@ -659,8 +664,9 @@ published with [byte vectors](packages/protocol/vectors/capsule-test-vectors.jso
 offline capsules. Manifests gained size-class padding in 1.3, which changes
 their length on the wire but is readable in both directions. 1.4 closes what a
 review of the whole system found, and pads file sizes by default; 1.5 closes most
-of what that review had left open, starting with mix keys that expire. **Anybody
-running a relay should update.** See the [changelog](CHANGELOG.md).
+of what that review had left open, starting with mix keys that expire. 1.6 cleans
+the photographs and audio that used to be sent as they were. **Anybody running a
+relay older than 1.5 should update.** See the [changelog](CHANGELOG.md).
 
 The implementation is tested but **has not been independently audited**. The
 v1.0 security review was internal; it found and fixed two exploitable issues and

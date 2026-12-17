@@ -1,7 +1,7 @@
 # Run your own relay
 
-**Status:** operational guide for CAPSULE 1.5
-**Date:** 2026-08-30
+**Status:** operational guide for CAPSULE 1.6
+**Date:** 2026-12-17
 
 There is no registration, no allow-list and nobody to ask. A CAPSULE relay is
 any host that answers `/v1/info`. You start yours, point it at a relay you
@@ -42,6 +42,19 @@ npm run build
 CAPSULE_HOST=0.0.0.0 CAPSULE_STORAGE_DIR=/var/lib/capsule \
   node apps/relay/dist/main.js
 ```
+
+To run exactly what was published, use a version's tag (`git checkout v1.6.0`)
+and compare what you built with what GitHub signed:
+
+```bash
+npm run release
+gh release download v1.6.0 --repo missingus3r/CAPSULE --pattern SHA256SUMS --dir published
+gh attestation verify published/SHA256SUMS --repo missingus3r/CAPSULE
+diff published/SHA256SUMS release/SHA256SUMS && echo "The same files"
+```
+
+The second command says the sums came from this repository, and the third that
+your build matches them. It works on Linux and on Windows, with Node 26.
 
 With Docker:
 
@@ -176,6 +189,16 @@ location /relay/ {
 
 ```bash
 CAPSULE_TRUST_PROXY=127.0.0.1    # the proxy's address, never "everybody"
+```
+
+`security.txt` is looked for at the root of a host, where a relay under a path
+does not answer. If the other site has none of its own, add:
+
+```nginx
+location = /.well-known/security.txt {
+    proxy_pass http://127.0.0.1:8787/.well-known/security.txt;
+    access_log off;
+}
 ```
 
 Without `CAPSULE_TRUST_PROXY` the relay sees every request arrive from the
@@ -337,6 +360,41 @@ It expects the repository at `/opt/capsule` and the relay on
 What it writes is what the page already shows to anybody, so it adds nothing a
 visitor could not have collected themselves.
 
+## 4d. What an agent or a crawler finds
+
+`/llms.txt` tells an agent that lands on your relay what it is, how to use it and
+what to ask a person before it sends anything. `/robots.txt` keeps search engines
+out of `/v1/`. Both are written by the relay from its own settings and say
+nothing that `/v1/info` does not. A bridge serves neither.
+
+## 4e. Metrics
+
+```bash
+CAPSULE_METRICS_PORT=9464    # off when it is 0, which is the default
+```
+
+```bash
+curl http://127.0.0.1:9464/metrics
+```
+
+Numbers in the format Prometheus reads: requests by kind and outcome, failures,
+free disk, how full the two storage limits are, relays and sites known. They
+answer on the relay's own machine and nowhere else. To read them from another
+one, open a tunnel (`ssh -L 9464:127.0.0.1:9464 your-relay`) and do not add a
+rule to the reverse proxy.
+
+Requests are published in whole hours, after the hour is over, so a graph of them
+moves in steps. That is on purpose: a count that goes up the moment somebody
+reads a capsule tells whoever is watching it when that was. Failures and disk
+space are shown as they are, and those are the ones to put an alarm on:
+
+- `capsule_relay_disk_free_bytes` near `CAPSULE_MIN_FREE_BYTES`, where the relay
+  stops accepting capsules;
+- `capsule_relay_failures_total` going up at all.
+
+Capsules that arrive through the mix network are counted as `mix`, because that
+is all the request says.
+
 ## 5. Operational privacy
 
 ```bash
@@ -409,6 +467,15 @@ a file and not an endpoint:
 - **It is not a substitute for a policy.** The tool decides nothing for you.
   Write down what you will act on and where complaints reach you before the
   first one arrives, not after.
+
+```bash
+CAPSULE_SECURITY_CONTACT=mailto:security@example.org
+```
+
+Somebody who finds a fault in your relay looks for `/.well-known/security.txt`.
+With this it has your address; without it, the project's private form, which is
+right for a fault in the software and useless for one in your server. It takes
+`mailto:`, `https://` and `tel:`, separated by commas. Anybody can read it.
 
 What this replaces is worse: an operator whose only working answer to a
 complaint is `systemctl stop` takes every other capsule on the machine down to
@@ -590,6 +657,8 @@ only network there is.
 - [ ] Size and TTL limits that match your disk.
 - [ ] Capsules without expiry: the 1 GiB default is a decision even when you
       leave it alone. Raise it, lower it, or turn it off, but know which.
+- [ ] `CAPSULE_SECURITY_CONTACT` with an address you read.
+- [ ] `CAPSULE_METRICS_PORT`, if you turned it on, does not answer from outside.
 - [ ] An abuse policy and a contact route published, and a `denylist.json`
       path you know how to edit at 3am.
 - [ ] Decided whether you carry sites published elsewhere

@@ -1,6 +1,6 @@
 # CAPSULE: product and protocol roadmap
 
-**Status:** 1.5 released; what follows is proposed by milestone, with no dates
+**Status:** 1.6 released; what follows is proposed by milestone, with no dates
 **Date:** 2026-12-17
 
 ## 1. Where the project is going
@@ -52,6 +52,7 @@ Version 0.1 was not to be sold as an anonymity network. Its concrete value was:
 | v1.3 ✅   | Bridges, offline capsules, uniform manifests                     | Reaching the network when it is blocked; working with none | A large anonymity set; a TCP tunnel                  |
 | v1.4 ✅   | What a review of the whole system found, sizes padded by default | A relay that cannot be filled or turned inwards            | Independent operators; mix keys that expire          |
 | v1.5 ✅   | Mix keys that expire, one way in, Argon2id, checked connections  | Less to gain from stealing a key or running one relay      | Independent operators; an external audit             |
+| v1.6 ✅   | Photo and audio metadata, signed builds anybody can repeat       | Files that say less; a download that can be checked        | Independent operators; an external audit             |
 
 Future labels are directional: they can be reordered if testing shows a
 different dependency. Every milestone either preserves read compatibility or
@@ -383,14 +384,19 @@ Bounded work with a clear definition of done and no protocol change.
 1.5 finished three of these: the connection goes to the address that was checked,
 Argon2id is the recovery KDF, and the `/Info` dictionary of a PDF is blanked when
 it is in the open. That last one was checked on the 1,132 PDFs the pdf.js project
-tests with. What is left:
+tests with.
 
-| Pending                             | Why it matters                                                   | Definition of done                                                        |
-| ----------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| TIFF, exotic HEIF, audio containers | Today they are sent unchanged                                    | Support or explicit refusal per format, never silence                     |
-| Interchangeable storage backends    | A serious relay does not want everything on one local disk       | A storage interface and one non-local implementation, with crash tests    |
-| Aggregate metrics                   | An operator needs to see usage without retaining anything        | Counters with no IDs, no tokens, no IPs and no high cardinality           |
-| Reproducible and signed builds      | Checksums and an SBOM are published today, but signing is manual | A reproducible build a third party can verify, and signing in the process |
+1.6 finished three more: TIFF, HEIF and audio are cleaned or refused by name, an
+operator has aggregate metrics, and a release is signed as it is built and comes
+out the same on another machine. The cleaning was checked on about 1,100 real
+files from the ExifTool, Pillow, libheif, Mutagen and metadata-extractor projects,
+comparing every pixel and every sample before and after. What is left:
+
+| Pending                          | Why it matters                                             | Definition of done                                                     |
+| -------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Interchangeable storage backends | A serious relay does not want everything on one local disk | A storage interface and one non-local implementation, with crash tests |
+| Colour profiles                  | The one a screen was calibrated with can name that screen  | The names and dates in a profile blanked without changing its colours  |
+| MKV and WebM                     | Today they are sent unchanged, and reported                | Title, program and date removed without touching the index             |
 
 ### 14.2 New scope with new transport (v1.2 onwards)
 
@@ -457,8 +463,8 @@ send.
   every night, and the whole suite runs on every change. What it covers is the
   parsers, not the state machines.
 - **A coordinated disclosure channel**: [SECURITY.md](../SECURITY.md) has one
-  since 1.5. `security.txt` on the relay and a response time somebody can commit
-  to are still missing.
+  since 1.5, and every relay says where it is in `security.txt` since 1.6. A
+  response time somebody can commit to is still missing.
 - **A public incident history** and advisories per version.
 
 Critical and high findings are fixed and revalidated before any audit is
@@ -508,9 +514,9 @@ not code, and it is the real bottleneck.
   somebody the visitor already trusts, like an organisation publishing its
   `.onion` on its own site, does not reintroduce a central registrar. It is
   worth exploring, carefully enough not to become one.
-- **A real "reading only" mode.** Today scripts are turned off per site. There
-  is no way yet to say "never, on any site" and have that be the extension's
-  default with no exception possible.
+- ~~A real "reading only" mode.~~ **Shipped in 1.6**, as a setting with no
+  exceptions. It is not the default: scripts already are off on every site until
+  somebody turns them on there.
 
 ## 16. After 1.3: what is next
 

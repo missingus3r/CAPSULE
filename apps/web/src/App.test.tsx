@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CAPSULE_VERSION } from "@capsule/protocol";
@@ -123,6 +123,12 @@ describe("App copy", () => {
     renderApp();
     const section = screen.getByText("How to be anonymous").closest("details");
     expect(section).toHaveTextContent(/Tor Browser/u);
+    expect(
+      within(section as HTMLElement).getByRole("link", {
+        name: /Download Tor Browser/u,
+        hidden: true,
+      }),
+    ).toHaveAttribute("href", "https://www.torproject.org/download/");
     expect(section).toHaveTextContent("--tor");
     expect(section).toHaveTextContent(/VPN that keeps no logs/iu);
     expect(section).toHaveTextContent(/public network/iu);

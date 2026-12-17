@@ -164,6 +164,7 @@ export const pt: Messages = {
   "privacy.anonymous.tor.title": "Com Tor, o mais completo",
   "privacy.anonymous.tor.detail":
     "Abra esta página no Tor Browser, ou use a CLI com {flag}. O relay vê um endereço do Tor, não o seu. O Tor Browser não abre páginas que rodam no seu próprio computador: nesse caso, use a CLI.",
+  "privacy.anonymous.tor.link": "Baixar o Tor Browser",
   "privacy.anonymous.vpn.title":
     "Sem Tor, com uma VPN que não guarde registros",
   "privacy.anonymous.vpn.detail":

@@ -1,6 +1,6 @@
 # CAPSULE: threat model
 
-**Status:** current for CAPSULE 1.5
+**Status:** current for CAPSULE 1.6
 **Date:** 2026-12-17
 **Scope:** protocol v1, v2 and v3; the web app, CLI, SDK, browser extension and
 reference relay
@@ -10,8 +10,8 @@ covers what changed in v0.2 (partial anonymisation, capsules without expiry, an
 open network), 13 covers v1.0 (`k`-of-`n` sharing, recovery, and the findings of
 the security review with their fixes), 14 the mix network of 1.1, 15 the
 `.capsule` sites of 1.2, and 16 the bridges, offline capsules and uniform
-manifests of 1.3. Section 17 covers the review behind 1.4, and 18 what 1.5
-closed of what that review left open.
+manifests of 1.3. Section 17 covers the review behind 1.4, 18 what 1.5 closed
+of what that review left open, and 19 what 1.6 adds.
 
 ## 1. Executive summary
 
@@ -27,7 +27,7 @@ they transfer and which relay they use. Until the conditions in §14.5 are met,
 CAPSULE's own mix network does not change that. Somebody who needs to be
 anonymous turns on anonymous mode and then connects, from strongest to weakest:
 
-1. **Through Tor**, with Tor Browser or `--tor` in the CLI. The relay sees an
+1. **Through [Tor](https://www.torproject.org/download/)**, with Tor Browser or `--tor` in the CLI. The relay sees an
    address that many others share, and no single party sees both ends.
 2. **Through a VPN that keeps no logs.** The relay sees the VPN's address. The
    VPN sees yours, so this moves the trust rather than removing it.
@@ -251,7 +251,8 @@ A conforming production deployment must:
 - separate configuration backups from ephemeral data and document whether they
   exist;
 - keep the clock synchronised and monitor failures of the expiry process;
-- keep metrics free of complete IDs or per-capability cardinality;
+- keep metrics free of complete IDs or per-capability cardinality, and off the
+  public address (`CAPSULE_METRICS_PORT` does both);
 - rotate infrastructure credentials without pretending to rotate user
   capabilities already issued;
 - have an administrative mechanism to withdraw abusive ciphertext without
@@ -350,10 +351,11 @@ an anonymity network.
 
 Limits that have to be said out loud:
 
-- Metadata stripping understands JPEG, PNG, WebP, ISO-BMFF containers, Office
-  and ODF, and PDF XMP packets and `/Info`. For anything else the file is sent
-  **unchanged** and the SDK reports it as unsupported. It must not be presented
-  as "clean".
+- Metadata stripping understands JPEG, PNG, WebP, GIF, TIFF, HEIF and AVIF, MP4
+  and MOV, MP3, AAC, FLAC, Ogg, WAV and AIFF, Office and ODF, and PDF XMP packets
+  and `/Info`. For anything else, MKV and raw photographs among them, the file is
+  sent **unchanged** and the SDK reports it as unsupported. It must not be
+  presented as "clean".
 - Padding protects the size, not the moment or the frequency. An observer who
   sees "an 8 MiB-class capsule at 03:14" still has an event.
 - `CAPSULE_IP_BLIND` reduces retention, not observation. The operating system,
@@ -540,8 +542,13 @@ Listed because they are still there, not because they are acceptable forever.
 - **PDF `/Info` in a compressed object stream**, in an encrypted file or in a
   signed one. Elsewhere it is blanked without moving a byte. The interface says
   so explicitly rather than calling the file clean.
-- **Unsupported formats.** TIFF, exotic HEIF and proprietary containers are
-  sent unchanged, and that is reported.
+- **Unsupported formats.** Raw photographs, MKV, WebM and proprietary containers
+  are sent unchanged, and that is reported.
+- **What is part of the picture or the sound.** A colour profile made for one
+  screen can carry that screen's name and the date it was calibrated, an MP3 can
+  name its encoder inside its first frame, and a sensor leaves its own noise on
+  every photograph. `--scrub` does not touch any of them and does not mention
+  them.
 - **The web application does not route through Tor by itself.** The CLI does with
   `--tor`; the web app does when it is opened in Tor Browser, and otherwise uses
   the network of whoever opens it.
@@ -890,3 +897,45 @@ to destroy; losing it costs the packets on their way and nothing else.
 **None of this changes §14.5.** There is one public relay. Until there are
 several, run by people who do not know each other, the mix network protects
 nobody, however good its keys are.
+
+## 19. What 1.6 adds
+
+### 19.1 Files that said more than the report did
+
+Two of these were silent, which is worse than unsupported: the file was called
+clean and was not.
+
+| Was                                                                                | Now                                                             | What remains of it                                                             |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| What a phone appends after the end of a JPEG, PNG or GIF was copied without a word | Removed, along with the blocks Samsung adds behind a HEIC       | Nothing known                                                                  |
+| MP4 and MOV kept the moment of recording                                           | Blanked in place                                                | A data track beside the video can hold a position. It is reported, not removed |
+| TIFF, HEIF, AVIF and audio were sent unchanged, and reported                       | Cleaned without a pixel or a sample changing                    | A tag or an item this code does not know is kept and named                     |
+| Cleaning a photograph lost which way up it goes                                    | That field alone is written again, in a block with nothing else | One of eight values, which says how the phone was held                         |
+
+A file is never damaged to clean it: one that contradicts itself, or whose
+metadata claims to be where the picture is, is left as it was and reported.
+
+### 19.2 What the metrics could give away
+
+A counter read every few seconds is a log without names. Somebody who sees
+`read` go up and also sees one end of a connection has matched the two. So:
+
+- what people do is counted in whole hours and shown once the hour is over;
+  what is broken is shown at once, because it says nothing about anybody;
+- the labels are fixed lists in the code, so no identifier, name or address can
+  get in through a request;
+- they are on a port of their own that listens on `127.0.0.1`, off by default,
+  so no mistake in a reverse proxy rule publishes them.
+
+On a relay with one user, an hourly count is still that user's hourly count. The
+operator could always know that: the files are on their disk.
+
+### 19.3 What a signed release proves
+
+That the files came out of this repository's release workflow at that commit,
+by GitHub's word. It does not say the code is good, and it does not protect from
+somebody who can push to the repository, or from GitHub. Against those two there
+is the other half: the build can be repeated, so anybody can make the same files
+from the sources they read and compare.
+
+**None of this changes §14.5** either.

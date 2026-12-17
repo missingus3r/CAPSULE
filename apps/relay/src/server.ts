@@ -28,6 +28,7 @@ import {
   readPresenceRecord,
   writePresenceRecord,
 } from "./presence.js";
+import { agentGuide, robotsTxt } from "./agent-guide.js";
 import { realtimePage } from "./realtime-page.js";
 import { SenderQuota } from "./quota.js";
 import { securityTxt } from "./security-txt.js";
@@ -656,6 +657,18 @@ export async function buildRelayServer(
     reply
       .type("text/plain; charset=utf-8")
       .send(securityTxt(config.securityContact)),
+  );
+
+  const guide = agentGuide({
+    relayId: identity.relayId,
+    sitesEnabled: config.sitesEnabled,
+    publicUrl: config.publicUrl,
+  });
+  app.get("/llms.txt", async (_request, reply) =>
+    reply.type("text/plain; charset=utf-8").send(guide),
+  );
+  app.get("/robots.txt", async (_request, reply) =>
+    reply.type("text/plain; charset=utf-8").send(robotsTxt(config.publicUrl)),
   );
 
   app.get("/v1/config", async () => ({

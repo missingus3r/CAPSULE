@@ -178,7 +178,8 @@ capsule --tor send ./report.pdf
 capsule --proxy socks5h://127.0.0.1:9050 send ./report.pdf
 ```
 
-If you are somewhere that Tor's obfuscated transports already work, use them.
+If you are somewhere that Tor's obfuscated transports already work, use them:
+[download Tor](https://www.torproject.org/download/).
 CAPSULE bridges are for the case where you have an address nobody else knows
 and want to keep it that way.
 

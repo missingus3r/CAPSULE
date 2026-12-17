@@ -140,6 +140,7 @@ const MIX_MEAN_DELAY_MS = 2_000;
  * unpacked, and pointing at a listing that does not exist would be a lie the
  * reader only discovers after clicking.
  */
+const TOR_URL = "https://www.torproject.org/download/";
 const EXTENSION_INSTALL_URL =
   "https://github.com/missingus3r/CAPSULE#read-one-in-any-chromium-browser";
 
@@ -378,7 +379,10 @@ function PrivacyAside({
             text={t("privacy.anonymous.tor.detail")}
             name="flag"
             value="--tor"
-          />
+          />{" "}
+          <a href={TOR_URL} target="_blank" rel="noreferrer noopener">
+            {t("privacy.anonymous.tor.link")}
+          </a>
         </p>
         <p>
           <strong>{t("privacy.anonymous.vpn.title")}.</strong>{" "}

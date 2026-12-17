@@ -4,10 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>CAPSULE: a free network for files and websites with no server</title>
+    <title>CAPSULE: encrypted file sharing and websites, no account</title>
     <meta
       name="description"
-      content="A free, decentralised network where anyone can launch their own .capsule domain, share files with no account and no identity attached, and stay reachable when the Internet is not. Encryption happens in your browser; relays store ciphertext they cannot read."
+      content="Send files that the server storing them cannot read, and publish .capsule websites. Free, open source, no account, and it works without the Internet."
     />
     <meta
       name="keywords"
@@ -19,12 +19,19 @@
       content="index, follow, max-snippet:-1, max-image-preview:large"
     />
     <link rel="canonical" href="https://missingus3r.github.io/CAPSULE/" />
+    <link rel="sitemap" type="application/xml" href="sitemap.xml" />
+    <link
+      rel="alternate"
+      type="text/plain"
+      title="Guide for agents"
+      href="llms.txt"
+    />
 
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="CAPSULE" />
     <meta
       property="og:title"
-      content="CAPSULE: a free network for files and websites with no server"
+      content="CAPSULE: encrypted file sharing and websites, no account"
     />
     <meta
       property="og:description"
@@ -32,16 +39,25 @@
     />
     <meta property="og:url" content="https://missingus3r.github.io/CAPSULE/" />
     <meta property="og:locale" content="en_US" />
+    <meta
+      property="og:image"
+      content="https://missingus3r.github.io/CAPSULE/card.png"
+    />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="CAPSULE. Send files and publish websites. No account." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:creator" content="@missingus3r" />
     <meta
       name="twitter:title"
-      content="CAPSULE: a free network for files and websites with no server"
+      content="CAPSULE: encrypted file sharing and websites, no account"
     />
     <meta
       name="twitter:description"
       content="You pay for the connection. Everything past it should belong to everyone."
     />
+    <meta name="twitter:image" content="https://missingus3r.github.io/CAPSULE/card.png" />
+    <meta name="twitter:image:alt" content="CAPSULE. Send files and publish websites. No account." />
 
     <link rel="icon" href="favicon.ico" sizes="48x48" />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
@@ -59,8 +75,13 @@
             "description": "An encrypted transport for files and static websites. Content is encrypted in the sender's browser, relays store only ciphertext, and the decryption capability travels in a URL fragment that browsers never send to a server. Sites are published under a .capsule name derived from an Ed25519 public key and read through a browser extension.",
             "url": "https://missingus3r.github.io/CAPSULE/",
             "downloadUrl": "https://github.com/missingus3r/CAPSULE",
+            "image": "https://missingus3r.github.io/CAPSULE/card.png",
+            "sameAs": "https://github.com/missingus3r/CAPSULE",
+            "softwareHelp": "https://missingus3r.github.io/CAPSULE/llms.txt",
+            "isAccessibleForFree": true,
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
             "license": "https://www.mozilla.org/en-US/MPL/2.0/",
-            "softwareVersion": "1.5.0",
+            "softwareVersion": "1.6.0",
             "author": {
               "@type": "Person",
               "name": "missingus3r",
@@ -1138,7 +1159,7 @@
     </nav>
 
     <header class="hero wrap" id="top">
-      <div class="eyebrow">Version 1.5 · MPL-2.0 · Unaudited</div>
+      <div class="eyebrow">Version 1.6 · MPL-2.0 · Unaudited</div>
       <h1>
         You pay for the connection. <b>Everything past it</b> should belong to
         everyone.
@@ -1887,6 +1908,14 @@
         to run code from a stranger on the internet, and an agent is good at
         telling you what it does before it does it.
       </p>
+      <p class="body">
+        There is a guide written for it:
+        <a href="https://github.com/missingus3r/CAPSULE/blob/main/AGENTS.md"
+          >AGENTS.md</a
+        >
+        in the repository, <a href="llms.txt">llms.txt</a> here, and the same on
+        every relay.
+      </p>
 
       <div class="agent-prompts">
         <div class="agent-prompt">
@@ -2045,6 +2074,10 @@
           href="https://github.com/missingus3r/CAPSULE/blob/main/docs/RUN_A_RELAY.md"
           >Run a relay</a
         >
+        <a href="https://github.com/missingus3r/CAPSULE/blob/main/AGENTS.md"
+          >For agents</a
+        >
+        <a href="https://www.torproject.org/download/">Tor</a>
       </div>
     </footer>
 
@@ -2238,7 +2271,8 @@ capsule-id/
         <h4>If you need to be anonymous today</h4>
         <p>
           Turn on anonymous mode and choose where you connect from. The most
-          complete way is Tor: Tor Browser, or <code>--tor</code> in the CLI.
+          complete way is <a href="https://www.torproject.org/download/">Tor</a>: Tor
+          Browser, or <code>--tor</code> in the CLI.
           Without Tor, use a VPN that keeps no logs, which still sees your
           address, or a public network for a short time, where cameras,
           registration or your own accounts can give you away.
@@ -2246,9 +2280,8 @@ capsule-id/
         <h4>Before the mix network can be called anonymous</h4>
         <p>
           Independent operators in different jurisdictions; enough users to hide
-          in; published measurements; an external cryptographic review of this
-          composition; and a reasoned decision about guard nodes. Until those
-          five exist, the correct phrase is "mix network", not "anonymity
+          in; published measurements; and an external cryptographic review of
+          this composition. Until those four exist, the correct phrase is "mix network", not "anonymity
           network", and the interface says it that way.
         </p>
       </div>
@@ -2320,7 +2353,8 @@ capsule-id/
         <p>
           The protocol ships official byte vectors, so a second implementation
           can prove it agrees before anyone trusts it with a file. Releases
-          carry a CycloneDX SBOM and SHA256SUMS.
+          are signed, carry a CycloneDX SBOM and SHA256SUMS, and come out the
+          same, byte for byte, when somebody else builds them.
         </p>
       </div>
     </div>

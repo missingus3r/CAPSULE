@@ -172,6 +172,7 @@ export const en = {
   "privacy.anonymous.tor.title": "With Tor, the most complete",
   "privacy.anonymous.tor.detail":
     "Open this page in Tor Browser, or use the CLI with {flag}. The relay sees a Tor address, not yours. Tor Browser does not open pages running on your own computer: use the CLI there.",
+  "privacy.anonymous.tor.link": "Download Tor Browser",
   "privacy.anonymous.vpn.title":
     "Without Tor, through a VPN that keeps no logs",
   "privacy.anonymous.vpn.detail":

@@ -82,6 +82,50 @@ describe("security.txt", () => {
   });
 });
 
+describe("what a visiting agent or crawler finds", () => {
+  it("has a guide that says which relay this is and where it answers", async () => {
+    const app = await startRelay({
+      publicUrl: "https://host.example.org/relay",
+    });
+    const { relayId } = (await app.inject("/v1/info")).json<{
+      relayId: string;
+    }>();
+    const response = await app.inject("/llms.txt");
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["content-type"]).toBe("text/plain; charset=utf-8");
+    expect(response.body).toMatch(/^# CAPSULE relay\n\n> /u);
+    expect(response.body).toContain(relayId);
+    expect(response.body).toContain("https://host.example.org/relay/v1/info");
+    expect(response.body).toContain(
+      "https://raw.githubusercontent.com/missingus3r/CAPSULE/main/AGENTS.md",
+    );
+  });
+
+  it("does not offer what this relay has turned off", async () => {
+    const on = await startRelay();
+    const off = await startRelay({ sitesEnabled: false });
+    expect((await on.inject("/llms.txt")).body).toContain("/v1/sites/");
+    expect((await off.inject("/llms.txt")).body).not.toContain("/v1/sites/");
+  });
+
+  it("keeps crawlers out of the API, under the path it is mounted at", async () => {
+    const app = await startRelay({
+      publicUrl: "https://host.example.org/relay",
+    });
+    const { body, headers } = await app.inject("/robots.txt");
+    expect(headers["content-type"]).toBe("text/plain; charset=utf-8");
+    const lines = body.split("\n");
+    expect(lines).toContain("User-agent: *");
+    expect(lines).toContain("Disallow: /v1/");
+    expect(lines).toContain("Disallow: /relay/v1/");
+  });
+
+  it("links the guide from the page people are sent to", async () => {
+    const page = (await (await startRelay()).inject("/realtime")).body;
+    expect(page).toContain('href="llms.txt"');
+  });
+});
+
 const HOUR = 60 * 60_000;
 
 describe("metrics", () => {

@@ -6,6 +6,60 @@ what stopped being true. The format follows
 
 ## [Unreleased]
 
+## [1.6.0]: 2026-12-17
+
+The smaller items of the roadmap. Nothing changes between relays and clients:
+1.4, 1.5 and 1.6 understand each other.
+
+### Security
+
+- **Pictures kept a second picture nobody mentioned.** Many phones append a
+  preview, a depth map or a video after the end of a JPEG, often with its own
+  position in it. `--scrub` copied what followed the end of a JPEG, a PNG or a
+  GIF as it was and did not say so. It is now removed.
+- **Videos kept the date they were filmed.** MP4 and MOV lose it now. A track
+  with data recorded next to the video, which is where an action camera or a
+  phone can keep its position, is reported by name because it cannot be removed
+  safely.
+
+### Added
+
+- **`--scrub` understands TIFF, HEIF and AVIF, and audio**: MP3, AAC, FLAC, Ogg
+  (Opus, Vorbis, Theora, Speex), WAV and AIFF. The picture and the sound do not
+  change. Raw photographs are left alone and reported, because the camera data in
+  them is what develops them.
+- **Reading only**, in the extension's settings: no site runs scripts, and none
+  can be allowed to while it is on.
+- **Metrics for operators**, off by default (`CAPSULE_METRICS_PORT`). They are
+  served to the relay's own machine only, hold no identifier, name or address,
+  and count what people do in whole hours, so a number going up does not mark
+  the moment somebody read something.
+- **`/.well-known/security.txt`** on every relay, with the operator's address
+  from `CAPSULE_SECURITY_CONTACT`, or the project's private form without one.
+- **A guide for agents**, in [AGENTS.md](AGENTS.md), on the site and on every
+  relay at `/llms.txt`: how to use CAPSULE, what is a secret and what to ask a
+  person before sending anything. A relay also has a `robots.txt` that keeps
+  crawlers out of its API. A bridge has neither.
+- **A link to download Tor** wherever the app and the documents recommend it.
+- **Signed releases.** A version is built by GitHub from its tag, signed without
+  a key that could be stolen, and published with its sums.
+  [RUN_A_RELAY.md](docs/RUN_A_RELAY.md) §2 says how to check one.
+
+### Changed
+
+- **A cleaned photograph keeps the right way up.** Removing the EXIF of a JPEG, a
+  WebP or a PNG also removed the note that says how to turn it, so pictures taken
+  upright arrived lying down. That one note stays.
+- **A cleaned JPEG keeps its colours.** The marker that says how they are stored
+  was removed with the metadata, and some pictures came out in the wrong ones.
+- **The extension no longer says a relay cannot read a site.** It cannot forge
+  one. Sites are public, and the relay that holds one can open it like anybody.
+- **The page shows up properly when it is searched for or shared**, with a shorter
+  title and description, and a picture.
+- **The same sources give the same files on Windows and on Linux.** Line endings
+  differed, and the list of sums was sorted by the language of the machine. Every
+  change is now built on both and compared.
+
 ## [1.5.0]: 2026-12-17
 
 What the roadmap listed and could be closed by writing code. Relays and clients

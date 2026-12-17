@@ -362,7 +362,7 @@ async function open(target: Target): Promise<void> {
           run: () => void chrome.runtime.openOptionsPage(),
         },
       ],
-      "A relay is an ordinary server anyone can run. It stores encrypted capsules and hands out signed site records; it cannot read a site or forge one.",
+      "A relay is an ordinary server anyone can run. It stores encrypted capsules and hands out signed site records; it cannot forge one.",
     );
     return;
   }
