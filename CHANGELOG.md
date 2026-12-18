@@ -13,7 +13,8 @@ what stopped being true. The format follows
   for the Internet permission. Saving a received file, or the key of a new
   site, writes it straight to Downloads (Android 10 and newer, no permission),
   and falls back to the share sheet. Built with `VITE_APP_SHELL=mobile`; see
-  the README.
+  the README. Release builds are signed with a key kept out of the
+  repository; the README lists its certificate fingerprint.
 
 ### Fixed
 

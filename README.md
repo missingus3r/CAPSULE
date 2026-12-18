@@ -329,8 +329,16 @@ permission, the Internet.
 
 **[Download the APK](https://github.com/missingus3r/CAPSULE/releases/download/android-1.6.0/CAPSULE-1.6.0-android.apk)**
 and open it on the phone; Android asks once to allow installs from that app.
-It is a debug build, signed with a development key and not from a store, so
-Android may warn before installing it.
+It does not come from a store. Every release is signed with the same key, whose
+certificate SHA-256 is:
+
+```text
+AD:D9:A4:6E:6F:11:00:2A:59:EA:8C:B3:48:CA:37:4B:75:B4:20:93:3B:C6:A0:8B:A9:6B:1D:1A:48:AE:E6:53
+```
+
+`apksigner verify --print-certs CAPSULE-1.6.0-android.apk` shows it. An APK
+signed with anything else is not ours, and Android refuses to install it over
+this one.
 
 What differs from the browser:
 
@@ -351,6 +359,11 @@ VITE_APP_SHELL=mobile VITE_PUBLIC_APP_URL=https://missingus3r.github.io/CAPSULE/
 npm run build:apk -w @capsule/android
 # apps/android/android/app/build/outputs/apk/debug/app-debug.apk
 ```
+
+That is a debug build. A release build (`./gradlew assembleRelease` in
+`apps/android/android`) is signed with the key named by a `keystore.properties`
+file (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`), found next to
+the Android project or at `CAPSULE_KEYSTORE_PROPERTIES`; it is never committed.
 
 `VITE_APP_SHELL=mobile` switches the web app to the phone layout;
 `VITE_PUBLIC_APP_URL` is where share links point, since inside the app the page
