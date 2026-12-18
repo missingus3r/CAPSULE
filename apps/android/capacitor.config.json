@@ -1,0 +1,8 @@
+{
+  "appId": "io.capsule.app",
+  "appName": "CAPSULE",
+  "webDir": "../web/dist",
+  "android": {
+    "allowMixedContent": false
+  }
+}

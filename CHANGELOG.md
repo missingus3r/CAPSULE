@@ -6,6 +6,23 @@ what stopped being true. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **An Android app** (`apps/android`): the web app packaged with Capacitor 8,
+  laid out for a phone with three tabs, a menu and no scrolling. It asks only
+  for the Internet permission. Saving a received file, or the key of a new
+  site, writes it straight to Downloads (Android 10 and newer, no permission),
+  and falls back to the share sheet. Built with `VITE_APP_SHELL=mobile`; see
+  the README.
+
+### Fixed
+
+- **Sending through mixes failed for anything over about 64 KB in the web app.**
+  The web app uploaded chunks larger than one mix message can carry and showed
+  "the file or the expiry exceeds this relay's limit". It now uses the mix chunk
+  size, as the command line already did, both when sending and when publishing a
+  site. `publishSite` accepts `chunkSize`.
+
 ## [1.6.0]: 2026-12-17
 
 The smaller items of the roadmap. Nothing changes between relays and clients:
