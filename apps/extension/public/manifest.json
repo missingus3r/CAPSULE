@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CAPSULE",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Opens .capsule sites: names that are their own key, pages no relay can forge.",
   "minimum_chrome_version": "137",
   "permissions": ["declarativeNetRequest", "storage"],

@@ -671,7 +671,11 @@ about ordinary discovery changed.
   "relays": 2,
   "relaysPeak": 4,
   "windowSeconds": 300,
-  "since": "2026-08-30T00:00:00.000Z"
+  "since": "2026-08-30T00:00:00.000Z",
+  "capsules": 17,
+  "capsulesExpired": 42,
+  "capsulesExpiredSince": "2026-12-19T00:00:00.000Z",
+  "capsulesCountedAt": "2026-12-19T14:00:00.000Z"
 }
 ```
 
@@ -683,6 +687,15 @@ window, the same value rate limiting already keeps, under a salt that rotates,
 so nothing in it can be turned back into an address or followed from one
 window into the next. Requests to `/v1/realtime` are not counted, so a page
 watching the number is not part of it.
+
+`capsules` is how many capsules a reader could open: finished, not expired and
+not refused by the operator, copies of sites included. `capsulesExpired` is how
+many finished capsules the relay removed because they expired, since
+`capsulesExpiredSince`; capsules deleted by their owner, unfinished uploads and
+copies of sites are not in it. Both are counted when the relay starts and then
+on the hour, and `capsulesCountedAt` says when. They do not move with any one
+upload, on purpose. All four are `null` before the first count, and absent from
+a relay older than 1.6.1.
 
 `GET /realtime` serves a page that polls this and draws it.
 

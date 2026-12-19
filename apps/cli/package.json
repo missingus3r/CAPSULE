@@ -1,6 +1,6 @@
 {
   "name": "@capsule/cli",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "private": true,
   "type": "module",
   "bin": {
@@ -14,11 +14,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@capsule/mixnet": "1.6.0",
-    "@capsule/protocol": "1.6.0",
-    "@capsule/sdk": "1.6.0",
+    "@capsule/mixnet": "1.6.1",
+    "@capsule/protocol": "1.6.1",
+    "@capsule/sdk": "1.6.1",
     "commander": "^14.0.0",
-    "@capsule/lan": "1.6.0"
+    "@capsule/lan": "1.6.1"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",

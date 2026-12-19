@@ -208,6 +208,37 @@ describe("the page it is drawn on", () => {
     );
   });
 
+  it("shows how many capsules are held and when they were counted", async () => {
+    const html = await page();
+    expect(html).toContain('id="capsules"');
+    expect(html).toContain("data.capsules");
+    expect(html).toContain("data.capsulesCountedAt");
+  });
+
+  it("shows how many expired and are gone, and since when it counts", async () => {
+    const html = await page();
+    expect(html).toContain('id="capsules-expired"');
+    expect(html).toContain("data.capsulesExpired");
+    expect(html).toContain("data.capsulesExpiredSince");
+  });
+
+  it("says what the relay cannot open, and what it can", async () => {
+    const text = (await page()).replace(/\s+/gu, " ");
+    // The key of a file sent by link is after the #, which never reaches it.
+    expect(text).toContain("after the #");
+    expect(text).toContain("cannot open");
+    // Sites are the exception, and saying otherwise would be false.
+    expect(text).toContain("Websites published as .capsule are the exception");
+    expect(text).toContain("they are public, to this relay as to anybody");
+    // It still sees where a capsule came from.
+    expect(text).toContain("address");
+  });
+
+  it("does not call the network anonymous", async () => {
+    // docs/THREAT_MODEL.md §11.3 and §14.5: not until what they list is true.
+    expect(await page()).not.toMatch(/anonym|untraceable/iu);
+  });
+
   it("names every element its script writes into", async () => {
     // The script and the markup are two halves of one file with nothing
     // checking they agree; a renamed id is a number that silently stops

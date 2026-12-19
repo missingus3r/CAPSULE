@@ -43,12 +43,12 @@ CAPSULE_HOST=0.0.0.0 CAPSULE_STORAGE_DIR=/var/lib/capsule \
   node apps/relay/dist/main.js
 ```
 
-To run exactly what was published, use a version's tag (`git checkout v1.6.0`)
+To run exactly what was published, use a version's tag (`git checkout v1.6.1`)
 and compare what you built with what GitHub signed:
 
 ```bash
 npm run release
-gh release download v1.6.0 --repo missingus3r/CAPSULE --pattern SHA256SUMS --dir published
+gh release download v1.6.1 --repo missingus3r/CAPSULE --pattern SHA256SUMS --dir published
 gh attestation verify published/SHA256SUMS --repo missingus3r/CAPSULE
 diff published/SHA256SUMS release/SHA256SUMS && echo "The same files"
 ```
@@ -340,6 +340,16 @@ The two peaks and the date counting began are kept in `presence.json` in the
 data directory, so they belong to the relay rather than to the process: a
 restart does not send them back to zero. That file is three numbers and nothing
 about anybody.
+
+Above those two, the page shows how many capsules the relay holds, and how many
+finished capsules it removed because their time ran out. Both are counted when
+the relay starts and then on the hour, never as capsules come and go, because
+anybody can read this page (see §20 of the threat model). The capsules held are
+counted from the data directory: finished, still within their time, and not on
+your denylist. The expired total is kept in `expired.json` beside them, two
+numbers and nothing that names a capsule, and starts at zero the first time a
+relay runs a version that keeps it. Capsules deleted early by their owner, uploads
+nobody finished and copies of sites are not in it.
 
 **A history, if you want one.** The relay keeps no series of its own, on
 purpose. `infra/stats/` has a small script and a systemd timer that record what

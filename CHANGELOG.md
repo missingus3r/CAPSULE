@@ -6,6 +6,24 @@ what stopped being true. The format follows
 
 ## [Unreleased]
 
+## [1.6.1]: 2026-12-19
+
+Two numbers on the realtime page. Nothing changes between relays and clients.
+
+### Added
+
+- **The realtime page counts capsules**: how many the relay holds, and how many
+  finished capsules it removed because they expired, with the date that count
+  began. Both are counted when the relay starts and then on the hour, so
+  nobody watching the page can tell when one upload finished. Beside them, the
+  page says what the relay cannot open and what it can see. `/v1/realtime`
+  returns `capsules`, `capsulesExpired`, `capsulesExpiredSince` and
+  `capsulesCountedAt`.
+
+### Changed
+
+- `@noble/curves` and `@noble/hashes` 2.5.1.
+
 ## [1.6.0]: 2026-12-17
 
 The smaller items of the roadmap. Nothing changes between relays and clients:

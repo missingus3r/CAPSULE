@@ -215,6 +215,17 @@ class KeyedMutex {
   }
 }
 
+/**
+ * Where the running total of expired capsules is kept, beside `capsules/`.
+ * Two numbers' worth: how many, and since when. Nothing that names a capsule.
+ */
+export const EXPIRED_FILE = "expired.json";
+
+export interface ExpiredCount {
+  expired: number;
+  since: string;
+}
+
 export class CapsuleStorage {
   readonly rootDirectory: string;
   private readonly capsulesDirectory: string;
@@ -223,6 +234,8 @@ export class CapsuleStorage {
   private persistentBytes = 0;
   /** Ciphertext held by copies this relay fetched itself. */
   private replicaBytes = 0;
+  /** Finished capsules removed because they expired; see `expiredCount`. */
+  private expired: ExpiredCount = { expired: 0, since: "" };
 
   constructor(
     private readonly config: RelayConfig,
@@ -239,8 +252,57 @@ export class CapsuleStorage {
   async initialize(): Promise<void> {
     await mkdir(this.capsulesDirectory, { recursive: true, mode: 0o700 });
     await this.removeCreationDirectories();
+    await this.loadExpired();
     await this.cleanupExpired();
     await this.recountPersistentBytes();
+  }
+
+  /**
+   * Finished capsules this relay removed because they expired, since `since`.
+   *
+   * Not those deleted early by whoever held the owner capability, not uploads
+   * nobody finished, and not copies of sites: a copy expiring here says
+   * nothing about the site.
+   */
+  get expiredCount(): ExpiredCount {
+    return { ...this.expired };
+  }
+
+  private async loadExpired(): Promise<void> {
+    try {
+      const parsed = JSON.parse(
+        await readFile(join(this.rootDirectory, EXPIRED_FILE), "utf8"),
+      ) as Partial<ExpiredCount>;
+      if (
+        Number.isSafeInteger(parsed.expired) &&
+        (parsed.expired as number) >= 0 &&
+        typeof parsed.since === "string" &&
+        Number.isFinite(Date.parse(parsed.since))
+      ) {
+        this.expired = {
+          expired: parsed.expired as number,
+          since: parsed.since,
+        };
+        return;
+      }
+    } catch (error) {
+      if (!isNodeError(error, "ENOENT") && !(error instanceof SyntaxError))
+        throw error;
+    }
+    // Nothing kept, or nothing usable: counting starts now, and says so.
+    this.expired = { expired: 0, since: new Date().toISOString() };
+    await this.saveExpired();
+  }
+
+  private async saveExpired(): Promise<void> {
+    const path = join(this.rootDirectory, EXPIRED_FILE);
+    // Renamed over the old one, so a relay killed mid-write leaves either the
+    // old total or the new one, never half of a file.
+    const temporary = `${path}.tmp-${process.pid}-${randomBytes(6).toString("base64url")}`;
+    await writeFile(temporary, `${JSON.stringify(this.expired)}\n`, {
+      mode: 0o600,
+    });
+    await rename(temporary, path);
   }
 
   /** Bytes currently stored by capsules the relay keeps until deletion. */
@@ -748,9 +810,43 @@ export class CapsuleStorage {
     });
   }
 
+  /**
+   * Capsules a reader could open right now: finished, not expired and not
+   * refused by the operator. Copies of sites count, because they are served.
+   *
+   * It reads every record, so it is for a count taken once an hour, not for
+   * anything a request waits on.
+   */
+  async countHeld(): Promise<number> {
+    let entries;
+    try {
+      entries = await readdir(this.capsulesDirectory, { withFileTypes: true });
+    } catch (error) {
+      if (isNodeError(error, "ENOENT")) return 0;
+      throw error;
+    }
+    const now = Date.now();
+    let held = 0;
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !CAPSULE_ID_PATTERN.test(entry.name))
+        continue;
+      if (this.denies(entry.name)) continue;
+      try {
+        const record = await this.readStoredRecord(entry.name);
+        if (record.expiresAt !== null && Date.parse(record.expiresAt) <= now)
+          continue;
+        if (await this.isFinalized(entry.name)) held += 1;
+      } catch {
+        // A record that cannot be read is not a capsule anybody can open.
+      }
+    }
+    return held;
+  }
+
   async cleanupExpired(): Promise<{ removed: number; errors: number }> {
     let removed = 0;
     let errors = 0;
+    let newlyExpired = 0;
     let entries;
     try {
       entries = await readdir(this.capsulesDirectory, { withFileTypes: true });
@@ -772,11 +868,16 @@ export class CapsuleStorage {
               ? await this.isAbandoned(record)
               : Date.parse(record.expiresAt) <= Date.now();
           if (!expired) return;
+          const counts =
+            record.expiresAt !== null &&
+            !record.replica &&
+            (await this.isFinalized(entry.name));
           await rm(this.capsuleDirectory(entry.name), {
             recursive: true,
             force: true,
           });
           removed += 1;
+          if (counts) newlyExpired += 1;
           if (record.expiresAt === null) {
             this.persistentBytes = Math.max(
               0,
@@ -785,6 +886,18 @@ export class CapsuleStorage {
           }
         });
       } catch {
+        errors += 1;
+      }
+    }
+    if (newlyExpired > 0) {
+      this.expired = {
+        expired: this.expired.expired + newlyExpired,
+        since: this.expired.since,
+      };
+      try {
+        await this.saveExpired();
+      } catch {
+        // The total in memory is still right; the next pass writes it again.
         errors += 1;
       }
     }

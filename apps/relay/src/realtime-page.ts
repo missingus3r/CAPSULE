@@ -85,6 +85,10 @@ export function realtimePage(relay: RealtimePageRelay): string {
       .id { display: block; margin-top: .3rem; font: .74rem/1.5 ui-monospace, Consolas, monospace; color: var(--ink); overflow-wrap: anywhere; user-select: all }
       .about { margin: 1rem 0 0; font-size: .78rem; color: var(--muted) }
       .about a { color: inherit }
+      .held { margin-bottom: 1rem }
+      .split { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem }
+      .split > div + div { border-left: 1px dashed var(--line) }
+      .sealed { margin: 0 0 1.5rem; font-size: .78rem; line-height: 1.62; color: var(--muted); text-align: left }
       .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem }
       .card { padding: 1.75rem 1rem; border: 1px solid var(--line); border-radius: 1.15rem; background: var(--card) }
       .n { font-size: clamp(2.6rem, 12vw, 3.6rem); font-weight: 300; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.03em }
@@ -97,7 +101,10 @@ export function realtimePage(relay: RealtimePageRelay): string {
       .dot { display: inline-block; width: .4rem; height: .4rem; margin: 0 .5rem .5rem 0; border-radius: 50%; background: var(--accent); vertical-align: middle; animation: pulse 2s ease-in-out infinite }
       @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: .25 } }
       @media (prefers-reduced-motion: reduce) { .dot { animation: none } }
-      @media (max-width: 26rem) { .pair { grid-template-columns: 1fr } }
+      @media (max-width: 26rem) {
+        .pair, .split { grid-template-columns: 1fr }
+        .split > div + div { border-left: 0; border-top: 1px dashed var(--line); padding-top: 1rem }
+      }
     </style>
   </head>
   <body>
@@ -110,6 +117,31 @@ export function realtimePage(relay: RealtimePageRelay): string {
           <code class="id">${escapeHtml(relay.relayId)}</code>
         </p>
       </header>
+      <div class="card held">
+        <div class="split">
+          <div>
+            <div class="n" id="capsules">&ndash;</div>
+            <div class="k">capsules held</div>
+            <div class="sub">finished, and still within their time</div>
+          </div>
+          <div>
+            <div class="n" id="capsules-expired">&ndash;</div>
+            <div class="k">expired and gone</div>
+            <div class="sub" id="capsules-expired-note">removed when their time ran out</div>
+          </div>
+        </div>
+        <div class="peak" id="capsules-note">counted once an hour</div>
+      </div>
+      <p class="sealed">
+        Every capsule is encrypted on the device that sent it, before it leaves.
+        A file sent by link carries its key after the # in the link, a part that
+        browsers never send to a server, so this relay keeps bytes it cannot
+        open. No account and no name come with a capsule. What the relay does
+        see is the address a capsule arrived from, unless the sender connects
+        through Tor, a VPN that keeps no logs or a public network. Websites
+        published as .capsule are the exception: they are public, to this relay
+        as to anybody.
+      </p>
       <div class="pair">
         <div class="card">
           <div class="n" id="clients"><span class="dot" aria-hidden="true"></span>&ndash;</div>
@@ -148,6 +180,36 @@ export function realtimePage(relay: RealtimePageRelay): string {
         };
 
         var render = function (data) {
+          if (typeof data.capsules === "number") {
+            set("capsules", String(data.capsules));
+            var counted = new Date(data.capsulesCountedAt);
+            if (!isNaN(counted.getTime())) {
+              set(
+                "capsules-note",
+                "counted at " +
+                  counted.toLocaleTimeString("en", {
+                    hour: "2-digit",
+                    minute: "2-digit"
+                  }) +
+                  ", and again on the hour"
+              );
+            }
+          }
+          if (typeof data.capsulesExpired === "number") {
+            set("capsules-expired", String(data.capsulesExpired));
+            var from = new Date(data.capsulesExpiredSince);
+            if (!isNaN(from.getTime())) {
+              set(
+                "capsules-expired-note",
+                "removed when their time ran out, since " +
+                  from.toLocaleDateString("en", {
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric"
+                  })
+              );
+            }
+          }
           set("clients", String(data.clients));
           set("clients-peak", String(data.clientsPeak));
           set("relays", String(data.relays));

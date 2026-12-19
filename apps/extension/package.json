@@ -1,6 +1,6 @@
 {
   "name": "@capsule/extension",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "private": true,
   "type": "module",
   "description": "Opens .capsule sites in any Chromium browser.",
@@ -10,9 +10,9 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@capsule/mixnet": "1.6.0",
-    "@capsule/protocol": "1.6.0",
-    "@capsule/sdk": "1.6.0"
+    "@capsule/mixnet": "1.6.1",
+    "@capsule/protocol": "1.6.1",
+    "@capsule/sdk": "1.6.1"
   },
   "devDependencies": {
     "@types/chrome": "^0.0.287",

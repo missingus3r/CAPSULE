@@ -29,6 +29,7 @@ import {
   writePresenceRecord,
 } from "./presence.js";
 import { agentGuide, robotsTxt } from "./agent-guide.js";
+import { HeldCounter } from "./held.js";
 import { realtimePage } from "./realtime-page.js";
 import { SenderQuota } from "./quota.js";
 import { securityTxt } from "./security-txt.js";
@@ -510,6 +511,21 @@ export async function buildRelayServer(
     presence.see(blindKey(request));
   });
 
+  /**
+   * The number of capsules on the realtime page: counted now and on the hour,
+   * so it does not move with any one upload (see held.ts).
+   */
+  const held = new HeldCounter(
+    async () => {
+      const capsules = await storage.countHeld();
+      const { expired, since } = storage.expiredCount;
+      return { capsules, expired, expiredSince: since };
+    },
+    (error) =>
+      app.log.warn({ err: error }, "Could not count the capsules held"),
+  );
+  await held.start();
+
   const metrics = config.metricsPort ? new RelayMetrics() : undefined;
   if (metrics) {
     app.addHook("onResponse", async (request, reply) =>
@@ -634,7 +650,7 @@ export async function buildRelayServer(
   app.get("/v1/realtime", async () => {
     const snapshot = presence.snapshot(peers.size);
     void keepPresence();
-    return snapshot;
+    return { ...snapshot, ...held.snapshot() };
   });
 
   /**
@@ -1332,6 +1348,7 @@ ${challenge}`,
     if (cleanupTimer) clearInterval(cleanupTimer);
     if (peerTimer) clearInterval(peerTimer);
     if (saltTimer) clearInterval(saltTimer);
+    await held.stop();
     for (const timer of bootstrapTimers) clearTimeout(timer);
     bootstrapTimers.clear();
     peers.close();

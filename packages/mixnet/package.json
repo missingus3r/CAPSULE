@@ -1,6 +1,6 @@
 {
   "name": "@capsule/mixnet",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",
@@ -20,8 +20,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@capsule/protocol": "1.6.0",
-    "@capsule/sdk": "1.6.0",
+    "@capsule/protocol": "1.6.1",
+    "@capsule/sdk": "1.6.1",
     "@noble/ciphers": "^2.4.0",
     "@noble/curves": "^2.4.0"
   },

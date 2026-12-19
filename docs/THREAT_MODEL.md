@@ -121,6 +121,8 @@ mechanism.
 
 ### 4.3 Other observers
 
+- Anybody can read how many capsules a relay holds and how many have expired,
+  as of the last whole hour (§20).
 - ISPs, DNS, CDNs and network observers can see IPs, domains, times and
   volumes. TLS hides paths, headers and bodies from passive observers, but not
   from the TLS endpoint.
@@ -939,3 +941,24 @@ is the other half: the build can be repeated, so anybody can make the same files
 from the sources they read and compare.
 
 **None of this changes §14.5** either.
+
+## 20. A count of capsules anybody can read (1.6.1)
+
+The realtime page shows two numbers that were only on the operator's disk:
+how many capsules the relay holds, and how many finished capsules it removed
+because they expired.
+
+- **They move on the hour, and only then.** A count that changed the moment an
+  upload finished would let somebody who watches this page and one end of a
+  connection match the two, which is what §19.2 keeps the metrics from doing.
+  An hour is wide enough on a relay with traffic. On a relay with one user it
+  is that user's hourly count, now for anybody rather than only for the
+  operator.
+- **Neither says anything about one capsule.** No identifier, size, time or
+  name: two totals and the moment they were taken. The expired total is kept
+  in `expired.json` as a number and a date.
+- **What the page says beside them is what is true.** A file sent by link is
+  something the relay cannot open, because its key travels after the `#`. A
+  `.capsule` site is public, to the relay as to anybody (§15.1). The relay sees
+  the address a capsule arrived from unless the sender hides it. The page does
+  not call any of this anonymous: **§14.5 still holds.**
