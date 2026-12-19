@@ -43,8 +43,6 @@ export default defineConfig({
     css: true,
     // Node 25 and later define a `localStorage` global of their own, undefined
     // unless a file is given for it, and it hides the one jsdom provides.
-    poolOptions: {
-      forks: { execArgv: ["--no-experimental-webstorage"] },
-    },
+    execArgv: ["--no-experimental-webstorage"],
   },
 });

@@ -1,3 +1,6 @@
+// Node's types for this test alone: the package lists only Chrome's, so that
+// the extension's own code cannot reach for Node, which a browser lacks.
+/// <reference types="node" />
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { CAPSULE_URL_FILTER } from "../src/redirect.js";

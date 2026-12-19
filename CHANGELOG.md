@@ -24,6 +24,13 @@ what stopped being true. The format follows
   size, as the command line already did, both when sending and when publishing a
   site. `publishSite` accepts `chunkSize`.
 
+### Changed
+
+- **Vitest 5.1.** The tests ran on Vitest 3, whose worker pool, `tinypool`, had
+  two critical advisories (GHSA-5gmw-xhrv-c9v3, GHSA-85c8-ppgw-ccpr). Nothing
+  of it reached a relay or a client: it only ran the tests. `npm audit` is
+  clean again.
+
 ## [1.6.1]: 2026-12-19
 
 Two numbers on the realtime page. Nothing changes between relays and clients.
