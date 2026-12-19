@@ -10,6 +10,7 @@ import {
   type RelayPublicConfig,
 } from "@capsule/sdk";
 import {
+  MIX_CHUNK_SIZE,
   buildMixNetwork,
   type MixNetwork,
   type MixNetworkStrength,
@@ -28,6 +29,12 @@ import QRCode from "qrcode";
 import {
   ArrowDownToLine,
   ArrowLeft,
+  ChevronRight,
+  Info,
+  Languages,
+  Menu,
+  ShieldCheck,
+  X,
   Check,
   CheckCircle2,
   Clock3,
@@ -53,10 +60,18 @@ import {
   Waypoints,
   WifiOff,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { discoverySeeds, rememberRelays } from "./lib/seeds";
 import { DropZone } from "./components/DropZone";
 import { PublishSite } from "./components/PublishSite";
+import { saveOnDevice } from "./lib/device-save";
 import { ProgressState } from "./components/ProgressState";
 import { CATALOGUES, LOCALES, useI18n, useT, type MessageKey } from "./i18n";
 import {
@@ -156,6 +171,15 @@ const CHANGELOG_URL =
  */
 const CAPSULE_INDEX_NAME =
   import.meta.env.VITE_CAPSULE_INDEX?.trim() || DEFAULT_INDEX_SITE;
+
+/**
+ * The Android build (apps/android) sets VITE_APP_SHELL=mobile: same app and the same
+ * look, laid out as a phone app instead of a page. Three screens behind a tab bar,
+ * everything else in a menu, nothing that scrolls the window. The web build is untouched.
+ */
+const APP_SHELL = import.meta.env.VITE_APP_SHELL === "mobile";
+
+type MenuScreen = "root" | "language" | "network" | "privacy" | "about";
 
 function getPublicAppUrl(): string {
   const configured = import.meta.env.VITE_PUBLIC_APP_URL?.trim();
@@ -478,6 +502,9 @@ function MetadataCard({
 
 export default function App() {
   const [mode, setMode] = useState<Mode>("send");
+  const [menu, setMenu] = useState<MenuScreen | null>(null);
+  const [hideOpen, setHideOpen] = useState(false);
+  const [savedNote, setSavedNote] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [note, setNote] = useState("");
   const [ttlSeconds, setTtlSeconds] = useState<number | null>(
@@ -724,6 +751,9 @@ export default function App() {
       const result = await uploadCapsule({
         data: file,
         ...(mixTransport ?? {}),
+        // A mix message carries at most ~64 KB: through the mix network the file
+        // goes in chunks that fit, as the CLI already does (apps/cli --mix).
+        ...(mixTransport ? { chunkSize: MIX_CHUNK_SIZE } : {}),
         filename: file.name,
         mimeType: file.type || "application/octet-stream",
         ...(note.trim() ? { note: note.trim() } : {}),
@@ -842,8 +872,16 @@ export default function App() {
     });
   };
 
-  const saveReceivedFile = () => {
+  const saveReceivedFile = async () => {
     if (!received) return;
+    const saved = await saveOnDevice(received.blob, received.metadata.filename);
+    if (saved === "downloads") {
+      setSavedNote(
+        t("app.saved.downloads", { filename: received.metadata.filename }),
+      );
+      return;
+    }
+    if (saved) return;
     const url = URL.createObjectURL(received.blob);
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -856,6 +894,7 @@ export default function App() {
   };
 
   const clearReceived = () => {
+    setSavedNote(null);
     activeDownload.current = null;
     setCapability(null);
     setReceived(null);
@@ -871,6 +910,842 @@ export default function App() {
   };
 
   const isSending = sendStage === "uploading";
+
+  const optionStack = (
+    <div className="option-stack">
+      <label className="switch-row">
+        <input
+          type="checkbox"
+          checked={anonymous}
+          disabled={isSending}
+          onChange={(event) => setAnonymous(event.target.checked)}
+        />
+        <span className="switch-copy">
+          <strong>
+            <EyeOff size={15} aria-hidden="true" />
+            {t("anon.title")}
+          </strong>
+          <small>{t("anon.detail")}</small>
+        </span>
+      </label>
+
+      <label
+        className={
+          mixCandidates.length === 0
+            ? "switch-row is-unavailable"
+            : "switch-row"
+        }
+      >
+        <input
+          type="checkbox"
+          checked={mixEnabled}
+          disabled={isSending || mixCandidates.length === 0}
+          onChange={(event) => setMixEnabled(event.target.checked)}
+        />
+        <span className="switch-copy">
+          <strong>
+            <Waypoints size={15} aria-hidden="true" />
+            {t("mix.title")}
+          </strong>
+          <small>
+            {mixCandidates.length === 0
+              ? t("mix.unavailable")
+              : t("mix.detail")}
+          </small>
+          {/* What the network can actually offer, not what
+            the feature is called. A small network is not a
+            secret to keep from whoever is relying on it. */}
+          {mixStrength ? (
+            <small className="mix-strength">
+              {t(`mix.verdict.${mixStrength.verdict}`, {
+                mixes: mixStrength.mixCount,
+                operators: mixStrength.operatorCount,
+                hops: mixStrength.pathLength,
+              })}
+            </small>
+          ) : null}
+        </span>
+      </label>
+
+      {mirrorCandidates.length > 0 ? (
+        <div className="switch-row as-static">
+          <Layers size={15} aria-hidden="true" />
+          <span className="switch-copy">
+            <strong>{t("mirror.title")}</strong>
+            <small>{t("mirror.detail")}</small>
+            <span
+              className="mirror-options"
+              role="radiogroup"
+              aria-label={t("mirror.count")}
+            >
+              {[
+                0,
+                ...Array.from(
+                  {
+                    length: Math.min(3, mirrorCandidates.length),
+                  },
+                  (_unused, index) => index + 1,
+                ),
+              ].map((count) => (
+                <button
+                  key={count}
+                  type="button"
+                  role="radio"
+                  aria-checked={mirrorCount === count}
+                  className={mirrorCount === count ? "selected" : ""}
+                  disabled={isSending}
+                  onClick={() => setMirrorCount(count)}
+                >
+                  {count === 0 ? t("mirror.one") : `+${count}`}
+                </button>
+              ))}
+            </span>
+            {mirrorCount >= 2 ? (
+              <label className="nested-switch">
+                <input
+                  type="checkbox"
+                  checked={splitAcrossRelays}
+                  disabled={isSending}
+                  onChange={(event) =>
+                    setSplitAcrossRelays(event.target.checked)
+                  }
+                />
+                <span>
+                  <Shuffle size={13} aria-hidden="true" />
+                  {t("mirror.split")}
+                </span>
+              </label>
+            ) : null}
+          </span>
+        </div>
+      ) : null}
+    </div>
+  );
+
+  const modeContent = (
+    <>
+      {mode === "publish" ? (
+        <PublishSite
+          relayUrl={relayUrl}
+          mirrorCandidates={mirrorCandidates}
+          ttlSeconds={ttlSeconds}
+          {...(mixTransport?.transport
+            ? { transport: mixTransport.transport }
+            : {})}
+        />
+      ) : null}
+
+      {mode === "send" ? (
+        <div className="flow" role="tabpanel">
+          {sendStage === "success" && shared ? (
+            <div className="success-view">
+              <div className="success-heading">
+                <span className="success-icon" aria-hidden="true">
+                  <CheckCircle2 size={29} />
+                </span>
+                <div>
+                  <span>{t("success.eyebrow")}</span>
+                  <h2>{t("success.title")}</h2>
+                </div>
+              </div>
+
+              <MetadataCard metadata={shared.metadata} />
+
+              <ul className="delivery-summary">
+                <li>
+                  <Server size={14} aria-hidden="true" />
+                  {t(
+                    shared.relayUrls.length === 1
+                      ? "summary.storedOn"
+                      : "summary.storedOn.plural",
+                    {
+                      count: shared.relayUrls.length,
+                      hosts: shared.relayUrls
+                        .map((url) => new URL(url).host)
+                        .join(", "),
+                    },
+                  )}
+                </li>
+                {shared.anonymity.padded ? (
+                  <li>
+                    <EyeOff size={14} aria-hidden="true" />
+                    {t("summary.padded", {
+                      bytes: formatBytes(shared.anonymity.paddingBytes, locale),
+                    })}
+                  </li>
+                ) : null}
+                {shared.anonymity.removedMetadata.length > 0 ? (
+                  <li>
+                    <EyeOff size={14} aria-hidden="true" />
+                    {t("summary.scrubbed", {
+                      items: shared.anonymity.removedMetadata.join(", "),
+                    })}
+                  </li>
+                ) : null}
+                {anonymous && !shared.anonymity.metadataScrubbed ? (
+                  <li>
+                    <TriangleAlert size={14} aria-hidden="true" />
+                    {t("summary.notScrubbed")}
+                  </li>
+                ) : null}
+                {shared.sharding ? (
+                  <li>
+                    <Shuffle size={14} aria-hidden="true" />
+                    {t("summary.sharded", {
+                      k: shared.sharding.k,
+                      n: shared.sharding.n,
+                    })}
+                  </li>
+                ) : null}
+                {shared.anonymity.remainingMetadata.map((entry) => (
+                  <li key={entry}>
+                    <TriangleAlert size={14} aria-hidden="true" />
+                    {t("summary.remaining", { item: entry })}
+                  </li>
+                ))}
+                {shared.mirrorFailures.map((failure) => (
+                  <li key={failure.relayUrl}>
+                    <TriangleAlert size={14} aria-hidden="true" />
+                    {t("summary.mirrorFailed", {
+                      host: new URL(failure.relayUrl).host,
+                    })}
+                  </li>
+                ))}
+              </ul>
+
+              <div className="share-layout">
+                <div className="share-link-block">
+                  <label htmlFor="share-url">{t("share.label")}</label>
+                  <div className="share-field">
+                    <Link2 size={18} aria-hidden="true" />
+                    <input
+                      id="share-url"
+                      readOnly
+                      value={shared.shareUrl}
+                      onFocus={(event) => event.target.select()}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleCopy("share")}
+                      className={copied === "share" ? "copied" : ""}
+                    >
+                      {copied === "share" ? (
+                        <Check size={17} />
+                      ) : (
+                        <Copy size={17} />
+                      )}
+                      {copied === "share" ? t("share.copied") : t("share.copy")}
+                    </button>
+                  </div>
+                  <p>{t("share.containsKey")}</p>
+                </div>
+                {shared.qrDataUrl ? (
+                  <div className="qr-card">
+                    <img src={shared.qrDataUrl} alt={t("share.qrAlt")} />
+                    <span>{t("share.qrScan")}</span>
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="owner-key-block">
+                <div>
+                  <KeyRound size={17} aria-hidden="true" />
+                  <p>
+                    <strong>{t("owner.title")}</strong>
+                    {t("owner.detail")}
+                  </p>
+                </div>
+                <div className="share-field">
+                  <KeyRound size={18} aria-hidden="true" />
+                  <input
+                    aria-label={t("owner.inputLabel")}
+                    readOnly
+                    value={shared.ownerCapability}
+                    onFocus={(event) => event.target.select()}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleCopy("owner")}
+                    className={copied === "owner" ? "copied" : ""}
+                  >
+                    {copied === "owner" ? (
+                      <Check size={17} />
+                    ) : (
+                      <Copy size={17} />
+                    )}
+                    {copied === "owner" ? t("share.copied") : t("share.copy")}
+                  </button>
+                </div>
+                <small>{t("owner.warning")}</small>
+
+                <div className="recovery-block">
+                  <strong>{t("recovery.title")}</strong>
+                  <small>{t("recovery.detail")}</small>
+                  {recovery ? (
+                    <div className="share-field">
+                      <KeyRound size={18} aria-hidden="true" />
+                      <input
+                        aria-label={t("recovery.label")}
+                        readOnly
+                        value={recovery}
+                        onFocus={(event) => event.target.select()}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleCopy("recovery")}
+                        className={copied === "recovery" ? "copied" : ""}
+                      >
+                        {copied === "recovery" ? (
+                          <Check size={17} />
+                        ) : (
+                          <Copy size={17} />
+                        )}
+                        {copied === "recovery"
+                          ? t("share.copied")
+                          : t("share.copy")}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="recovery-form">
+                      <input
+                        type="password"
+                        autoComplete="new-password"
+                        placeholder={t("recovery.placeholder")}
+                        value={passphrase}
+                        disabled={protecting}
+                        onChange={(event) => {
+                          setPassphrase(event.target.value);
+                          setRecoveryError(null);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        disabled={protecting || passphrase.length < 8}
+                        onClick={() => void handleProtect()}
+                      >
+                        {protecting
+                          ? t("recovery.protecting")
+                          : t("recovery.protect")}
+                      </button>
+                    </div>
+                  )}
+                  {recoveryError ? (
+                    <span className="recovery-error" role="alert">
+                      {t(recoveryError)}
+                    </span>
+                  ) : null}
+                  {!recovery &&
+                  passphrase.length > 0 &&
+                  passphrase.length < 8 ? (
+                    <span className="recovery-error">
+                      {t("error.passphraseShort")}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+
+              <button
+                className="secondary-action"
+                type="button"
+                onClick={resetSend}
+              >
+                <RotateCcw size={17} />
+                {t("action.createAnother")}
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="field-group">
+                <div className="field-label">
+                  <span>1</span>
+                  <div>
+                    <label htmlFor="capsule-file">
+                      {t("send.step1.label")}
+                    </label>
+                    <small>{t("send.step1.hint")}</small>
+                  </div>
+                </div>
+                <DropZone file={file} disabled={isSending} onFile={setFile} />
+              </div>
+
+              <div className="form-grid">
+                <div className="field-group">
+                  <div className="field-label">
+                    <span>2</span>
+                    <div>
+                      <label>{t("send.step2.label")}</label>
+                    </div>
+                  </div>
+                  <div
+                    className="expiry-options"
+                    role="radiogroup"
+                    aria-label={t("expiry.group")}
+                  >
+                    {EXPIRY_OPTIONS.map((option) => {
+                      const unavailable =
+                        option.seconds === null && !persistentAllowed;
+                      return (
+                        <button
+                          key={option.seconds ?? "persistent"}
+                          type="button"
+                          role="radio"
+                          aria-checked={ttlSeconds === option.seconds}
+                          className={
+                            ttlSeconds === option.seconds ? "selected" : ""
+                          }
+                          disabled={isSending || unavailable}
+                          title={
+                            unavailable
+                              ? t("expiry.unavailable")
+                              : t(option.labelKey)
+                          }
+                          onClick={() => setTtlSeconds(option.seconds)}
+                        >
+                          <span>{t(option.shortKey)}</span>
+                          {unavailable ? (
+                            <small>{t("expiry.unavailable")}</small>
+                          ) : null}
+                          {ttlSeconds === option.seconds ? (
+                            <Check size={15} aria-hidden="true" />
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {ttlSeconds === null ? (
+                    <p className="inline-warning">
+                      <InfinityIcon size={14} aria-hidden="true" />
+                      {t("expiry.neverWarning")}
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="field-group">
+                  <div className="field-label">
+                    <span>3</span>
+                    <div>
+                      <label htmlFor="capsule-note">
+                        {t("send.step3.label")}
+                      </label>
+                      <small>{t("send.step3.hint")}</small>
+                    </div>
+                  </div>
+                  <div className="note-field">
+                    <textarea
+                      id="capsule-note"
+                      maxLength={280}
+                      rows={3}
+                      value={note}
+                      disabled={isSending}
+                      placeholder={t("send.step3.placeholder")}
+                      onChange={(event) => setNote(event.target.value)}
+                    />
+                    <span>{note.length}/280</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="field-group">
+                <div className="field-label">
+                  <span>4</span>
+                  <div>
+                    <label>{t("send.step4.label")}</label>
+                    <small>{t("send.step4.hint")}</small>
+                  </div>
+                </div>
+                {APP_SHELL ? (
+                  <button
+                    type="button"
+                    className="app-row-button"
+                    onClick={() => setHideOpen(true)}
+                  >
+                    <ShieldCheck size={18} aria-hidden="true" />
+                    <span>{t("app.send.hideOpen")}</span>
+                    <ChevronRight size={18} aria-hidden="true" />
+                  </button>
+                ) : (
+                  optionStack
+                )}
+              </div>
+
+              {sendStage === "uploading" ? (
+                <ProgressState
+                  progress={sendProgress}
+                  title={
+                    sendProgress < 0.18
+                      ? t("progress.encrypting")
+                      : t("progress.uploading")
+                  }
+                  detail={t("progress.keepOpen")}
+                />
+              ) : null}
+
+              {sendStage === "error" ? (
+                <div className="error-banner" role="alert">
+                  <TriangleAlert size={19} />
+                  <div>
+                    <strong>{t("sendError.title")}</strong>
+                    <span>{sendError ? t(sendError) : null}</span>
+                  </div>
+                </div>
+              ) : null}
+
+              <button
+                className="primary-action"
+                type="button"
+                disabled={!file || isSending}
+                onClick={handleUpload}
+              >
+                {isSending ? (
+                  t("action.preparing")
+                ) : (
+                  <>
+                    <LockKeyhole size={18} />
+                    {t("action.encrypt")}
+                    <Send size={17} />
+                  </>
+                )}
+              </button>
+              <p className="action-note">{t("action.originalUntouched")}</p>
+            </>
+          )}
+        </div>
+      ) : mode === "receive" ? (
+        <div className="flow receive-flow" role="tabpanel">
+          {receiveStage === "downloading" ? (
+            <div className="receive-state centered-state">
+              <span className="large-state-icon" aria-hidden="true">
+                <PackageOpen size={31} />
+              </span>
+              <h2>{t("receive.opening")}</h2>
+              <p>{t("receive.openingDetail")}</p>
+              <ProgressState
+                progress={receiveProgress}
+                title={
+                  receiveProgress < 0.82
+                    ? t("receive.downloading")
+                    : t("receive.verifying")
+                }
+                detail={t("receive.keyNotSent")}
+              />
+            </div>
+          ) : receiveStage === "ready" && received ? (
+            <div className="receive-state ready-state">
+              <div className="success-heading">
+                <span className="success-icon" aria-hidden="true">
+                  <CheckCircle2 size={29} />
+                </span>
+                <div>
+                  <span>{t("receive.readyEyebrow")}</span>
+                  <h2>{t("receive.readyTitle")}</h2>
+                </div>
+              </div>
+              <MetadataCard metadata={received.metadata} received />
+              <button
+                className="primary-action"
+                type="button"
+                onClick={saveReceivedFile}
+              >
+                <Download size={19} />
+                {t("receive.save", {
+                  filename: received.metadata.filename,
+                })}
+              </button>
+              {savedNote ? (
+                <p className="app-saved-note" role="status">
+                  <CheckCircle2 size={16} aria-hidden="true" />
+                  {savedNote}
+                </p>
+              ) : null}
+              <button
+                className="text-action"
+                type="button"
+                onClick={clearReceived}
+              >
+                <ArrowLeft size={16} />
+                {t("receive.close")}
+              </button>
+            </div>
+          ) : (
+            <div className="receive-state receive-empty">
+              <span className="receive-illustration" aria-hidden="true">
+                <PackageOpen size={33} />
+                <span>
+                  <KeyRound size={15} />
+                </span>
+              </span>
+              <h2>
+                {receiveStage === "error"
+                  ? t("receive.errorTitle")
+                  : t("receive.emptyTitle")}
+              </h2>
+              <p>{t("receive.emptyDetail")}</p>
+              <div className="receive-input">
+                <label htmlFor="receive-link">{t("receive.linkLabel")}</label>
+                <div>
+                  <Link2 size={18} aria-hidden="true" />
+                  <input
+                    id="receive-link"
+                    type="text"
+                    value={receiveInput}
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="https://…/#capsule=…  ·  ….capsule"
+                    onChange={(event) => setReceiveInput(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") handleReceiveSubmit();
+                    }}
+                  />
+                </div>
+              </div>
+              {receiveStage === "error" ? (
+                <div className="error-banner compact" role="alert">
+                  <TriangleAlert size={18} />
+                  <span>{receiveError ? t(receiveError) : null}</span>
+                </div>
+              ) : null}
+              <button
+                className="primary-action"
+                type="button"
+                disabled={!receiveInput.trim()}
+                onClick={handleReceiveSubmit}
+              >
+                <PackageOpen size={19} />
+                {t("receive.open")}
+              </button>
+              <div className="hash-explainer">
+                <KeyRound size={16} />
+                <p>
+                  <WithCode
+                    text={t("receive.hashExplainer")}
+                    name="fragment"
+                    value="#capsule="
+                  />
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : null}
+    </>
+  );
+
+  if (APP_SHELL) {
+    const connState =
+      reachable === undefined
+        ? "is-checking"
+        : reachable
+          ? "is-online"
+          : "is-offline";
+    const connLabel =
+      reachable === undefined
+        ? t("conn.checking")
+        : reachable
+          ? network.length <= 1
+            ? t("conn.one")
+            : t("conn.many", { count: network.length })
+          : t("conn.offline");
+    const menuTitle: Record<MenuScreen, string> = {
+      root: t("app.menu"),
+      language: t("lang.switch"),
+      network: t("app.menu.network"),
+      privacy: t("app.menu.privacy"),
+      about: t("app.menu.about"),
+    };
+    const items: { key: Exclude<MenuScreen, "root">; icon: ReactNode }[] = [
+      { key: "language", icon: <Languages size={20} aria-hidden="true" /> },
+      { key: "network", icon: <Server size={20} aria-hidden="true" /> },
+      { key: "privacy", icon: <ShieldCheck size={20} aria-hidden="true" /> },
+      { key: "about", icon: <Info size={20} aria-hidden="true" /> },
+    ];
+    const tabs: { key: Mode; icon: ReactNode }[] = [
+      { key: "send", icon: <Send size={22} aria-hidden="true" /> },
+      {
+        key: "receive",
+        icon: <ArrowDownToLine size={22} aria-hidden="true" />,
+      },
+      { key: "publish", icon: <Globe size={22} aria-hidden="true" /> },
+    ];
+    return (
+      <div className="app-shell app-mobile">
+        <header className="app-topbar">
+          <Brand />
+          <button
+            type="button"
+            className={`app-conn ${connState}`}
+            onClick={() => setMenu("network")}
+            aria-label={connLabel}
+            title={connLabel}
+          >
+            <span className="app-conn-dot" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="app-icon-button"
+            aria-label={t("app.menu")}
+            onClick={() => setMenu("root")}
+          >
+            <Menu size={22} />
+          </button>
+        </header>
+
+        <main className="app-screen">
+          <section
+            className="main-panel app-panel"
+            aria-label={t(`${mode}.title` as MessageKey)}
+          >
+            {modeContent}
+          </section>
+        </main>
+
+        <nav
+          className="app-tabbar"
+          role="tablist"
+          aria-label={t("mode.choose")}
+        >
+          {tabs.map(({ key, icon }) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={mode === key}
+              className={mode === key ? "active" : ""}
+              onClick={() => selectMode(key)}
+            >
+              {icon}
+              <span>{t(`mode.${key}` as MessageKey)}</span>
+              {key === "receive" && capability ? (
+                <span
+                  className="tab-dot"
+                  aria-label={t("mode.capsuleDetected")}
+                />
+              ) : null}
+            </button>
+          ))}
+        </nav>
+
+        {hideOpen && mode === "send" ? (
+          <div
+            className="app-sheet-backdrop app-sheet-backdrop-bottom"
+            onClick={() => setHideOpen(false)}
+          >
+            <aside
+              className="app-sheet app-sheet-bottom"
+              role="dialog"
+              aria-modal="true"
+              aria-label={t("send.step4.label")}
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="app-sheet-head">
+                <strong>{t("send.step4.label")}</strong>
+                <button
+                  type="button"
+                  className="app-icon-button"
+                  aria-label={t("app.menu.close")}
+                  onClick={() => setHideOpen(false)}
+                >
+                  <X size={20} />
+                </button>
+              </div>
+              <div className="app-sheet-body">{optionStack}</div>
+            </aside>
+          </div>
+        ) : null}
+
+        {menu ? (
+          <div className="app-sheet-backdrop" onClick={() => setMenu(null)}>
+            <aside
+              className="app-sheet"
+              role="dialog"
+              aria-modal="true"
+              aria-label={menuTitle[menu]}
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="app-sheet-head">
+                {menu !== "root" ? (
+                  <button
+                    type="button"
+                    className="app-icon-button"
+                    aria-label={t("app.menu.back")}
+                    onClick={() => setMenu("root")}
+                  >
+                    <ArrowLeft size={20} />
+                  </button>
+                ) : null}
+                <strong>{menuTitle[menu]}</strong>
+                <button
+                  type="button"
+                  className="app-icon-button"
+                  aria-label={t("app.menu.close")}
+                  onClick={() => setMenu(null)}
+                >
+                  <X size={20} />
+                </button>
+              </div>
+              <div className="app-sheet-body">
+                {menu === "root" ? (
+                  <>
+                    <div className="privacy-aside">
+                      <ConnectionStatus
+                        reachable={reachable}
+                        relayCount={network.length}
+                        relayUrl={relayUrl}
+                      />
+                    </div>
+                    <ul className="app-menu-list">
+                      {items.map(({ key, icon }) => (
+                        <li key={key}>
+                          <button type="button" onClick={() => setMenu(key)}>
+                            {icon}
+                            <span>{menuTitle[key]}</span>
+                            <ChevronRight size={18} aria-hidden="true" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                ) : null}
+                {menu === "language" ? <LanguageSwitcher /> : null}
+                {menu === "network" ? (
+                  <div className="privacy-aside">
+                    <ConnectionStatus
+                      reachable={reachable}
+                      relayCount={network.length}
+                      relayUrl={relayUrl}
+                    />
+                    <NetworkPanel relays={network} relayUrl={relayUrl} />
+                  </div>
+                ) : null}
+                {menu === "privacy" ? (
+                  <PrivacyAside
+                    relays={network}
+                    relayUrl={relayUrl}
+                    reachable={reachable}
+                  />
+                ) : null}
+                {menu === "about" ? (
+                  <div className="app-about">
+                    <Brand />
+                    <p>{t("app.tagline")}</p>
+                    <p>
+                      <a
+                        href={CHANGELOG_URL}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                      >
+                        v{CAPSULE_VERSION}
+                      </a>
+                    </p>
+                    <p className="app-about-note">{t("footer.noTracking")}</p>
+                  </div>
+                ) : null}
+              </div>
+            </aside>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     <div className="app-shell">
@@ -950,622 +1825,7 @@ export default function App() {
             ) : null}
           </div>
 
-          {mode === "publish" ? (
-            <PublishSite
-              relayUrl={relayUrl}
-              mirrorCandidates={mirrorCandidates}
-              ttlSeconds={ttlSeconds}
-              {...(mixTransport?.transport
-                ? { transport: mixTransport.transport }
-                : {})}
-            />
-          ) : null}
-
-          {mode === "send" ? (
-            <div className="flow" role="tabpanel">
-              {sendStage === "success" && shared ? (
-                <div className="success-view">
-                  <div className="success-heading">
-                    <span className="success-icon" aria-hidden="true">
-                      <CheckCircle2 size={29} />
-                    </span>
-                    <div>
-                      <span>{t("success.eyebrow")}</span>
-                      <h2>{t("success.title")}</h2>
-                    </div>
-                  </div>
-
-                  <MetadataCard metadata={shared.metadata} />
-
-                  <ul className="delivery-summary">
-                    <li>
-                      <Server size={14} aria-hidden="true" />
-                      {t(
-                        shared.relayUrls.length === 1
-                          ? "summary.storedOn"
-                          : "summary.storedOn.plural",
-                        {
-                          count: shared.relayUrls.length,
-                          hosts: shared.relayUrls
-                            .map((url) => new URL(url).host)
-                            .join(", "),
-                        },
-                      )}
-                    </li>
-                    {shared.anonymity.padded ? (
-                      <li>
-                        <EyeOff size={14} aria-hidden="true" />
-                        {t("summary.padded", {
-                          bytes: formatBytes(
-                            shared.anonymity.paddingBytes,
-                            locale,
-                          ),
-                        })}
-                      </li>
-                    ) : null}
-                    {shared.anonymity.removedMetadata.length > 0 ? (
-                      <li>
-                        <EyeOff size={14} aria-hidden="true" />
-                        {t("summary.scrubbed", {
-                          items: shared.anonymity.removedMetadata.join(", "),
-                        })}
-                      </li>
-                    ) : null}
-                    {anonymous && !shared.anonymity.metadataScrubbed ? (
-                      <li>
-                        <TriangleAlert size={14} aria-hidden="true" />
-                        {t("summary.notScrubbed")}
-                      </li>
-                    ) : null}
-                    {shared.sharding ? (
-                      <li>
-                        <Shuffle size={14} aria-hidden="true" />
-                        {t("summary.sharded", {
-                          k: shared.sharding.k,
-                          n: shared.sharding.n,
-                        })}
-                      </li>
-                    ) : null}
-                    {shared.anonymity.remainingMetadata.map((entry) => (
-                      <li key={entry}>
-                        <TriangleAlert size={14} aria-hidden="true" />
-                        {t("summary.remaining", { item: entry })}
-                      </li>
-                    ))}
-                    {shared.mirrorFailures.map((failure) => (
-                      <li key={failure.relayUrl}>
-                        <TriangleAlert size={14} aria-hidden="true" />
-                        {t("summary.mirrorFailed", {
-                          host: new URL(failure.relayUrl).host,
-                        })}
-                      </li>
-                    ))}
-                  </ul>
-
-                  <div className="share-layout">
-                    <div className="share-link-block">
-                      <label htmlFor="share-url">{t("share.label")}</label>
-                      <div className="share-field">
-                        <Link2 size={18} aria-hidden="true" />
-                        <input
-                          id="share-url"
-                          readOnly
-                          value={shared.shareUrl}
-                          onFocus={(event) => event.target.select()}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => void handleCopy("share")}
-                          className={copied === "share" ? "copied" : ""}
-                        >
-                          {copied === "share" ? (
-                            <Check size={17} />
-                          ) : (
-                            <Copy size={17} />
-                          )}
-                          {copied === "share"
-                            ? t("share.copied")
-                            : t("share.copy")}
-                        </button>
-                      </div>
-                      <p>{t("share.containsKey")}</p>
-                    </div>
-                    {shared.qrDataUrl ? (
-                      <div className="qr-card">
-                        <img src={shared.qrDataUrl} alt={t("share.qrAlt")} />
-                        <span>{t("share.qrScan")}</span>
-                      </div>
-                    ) : null}
-                  </div>
-
-                  <div className="owner-key-block">
-                    <div>
-                      <KeyRound size={17} aria-hidden="true" />
-                      <p>
-                        <strong>{t("owner.title")}</strong>
-                        {t("owner.detail")}
-                      </p>
-                    </div>
-                    <div className="share-field">
-                      <KeyRound size={18} aria-hidden="true" />
-                      <input
-                        aria-label={t("owner.inputLabel")}
-                        readOnly
-                        value={shared.ownerCapability}
-                        onFocus={(event) => event.target.select()}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => void handleCopy("owner")}
-                        className={copied === "owner" ? "copied" : ""}
-                      >
-                        {copied === "owner" ? (
-                          <Check size={17} />
-                        ) : (
-                          <Copy size={17} />
-                        )}
-                        {copied === "owner"
-                          ? t("share.copied")
-                          : t("share.copy")}
-                      </button>
-                    </div>
-                    <small>{t("owner.warning")}</small>
-
-                    <div className="recovery-block">
-                      <strong>{t("recovery.title")}</strong>
-                      <small>{t("recovery.detail")}</small>
-                      {recovery ? (
-                        <div className="share-field">
-                          <KeyRound size={18} aria-hidden="true" />
-                          <input
-                            aria-label={t("recovery.label")}
-                            readOnly
-                            value={recovery}
-                            onFocus={(event) => event.target.select()}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => void handleCopy("recovery")}
-                            className={copied === "recovery" ? "copied" : ""}
-                          >
-                            {copied === "recovery" ? (
-                              <Check size={17} />
-                            ) : (
-                              <Copy size={17} />
-                            )}
-                            {copied === "recovery"
-                              ? t("share.copied")
-                              : t("share.copy")}
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="recovery-form">
-                          <input
-                            type="password"
-                            autoComplete="new-password"
-                            placeholder={t("recovery.placeholder")}
-                            value={passphrase}
-                            disabled={protecting}
-                            onChange={(event) => {
-                              setPassphrase(event.target.value);
-                              setRecoveryError(null);
-                            }}
-                          />
-                          <button
-                            type="button"
-                            disabled={protecting || passphrase.length < 8}
-                            onClick={() => void handleProtect()}
-                          >
-                            {protecting
-                              ? t("recovery.protecting")
-                              : t("recovery.protect")}
-                          </button>
-                        </div>
-                      )}
-                      {recoveryError ? (
-                        <span className="recovery-error" role="alert">
-                          {t(recoveryError)}
-                        </span>
-                      ) : null}
-                      {!recovery &&
-                      passphrase.length > 0 &&
-                      passphrase.length < 8 ? (
-                        <span className="recovery-error">
-                          {t("error.passphraseShort")}
-                        </span>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  <button
-                    className="secondary-action"
-                    type="button"
-                    onClick={resetSend}
-                  >
-                    <RotateCcw size={17} />
-                    {t("action.createAnother")}
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <div className="field-group">
-                    <div className="field-label">
-                      <span>1</span>
-                      <div>
-                        <label htmlFor="capsule-file">
-                          {t("send.step1.label")}
-                        </label>
-                        <small>{t("send.step1.hint")}</small>
-                      </div>
-                    </div>
-                    <DropZone
-                      file={file}
-                      disabled={isSending}
-                      onFile={setFile}
-                    />
-                  </div>
-
-                  <div className="form-grid">
-                    <div className="field-group">
-                      <div className="field-label">
-                        <span>2</span>
-                        <div>
-                          <label>{t("send.step2.label")}</label>
-                        </div>
-                      </div>
-                      <div
-                        className="expiry-options"
-                        role="radiogroup"
-                        aria-label={t("expiry.group")}
-                      >
-                        {EXPIRY_OPTIONS.map((option) => {
-                          const unavailable =
-                            option.seconds === null && !persistentAllowed;
-                          return (
-                            <button
-                              key={option.seconds ?? "persistent"}
-                              type="button"
-                              role="radio"
-                              aria-checked={ttlSeconds === option.seconds}
-                              className={
-                                ttlSeconds === option.seconds ? "selected" : ""
-                              }
-                              disabled={isSending || unavailable}
-                              title={
-                                unavailable
-                                  ? t("expiry.unavailable")
-                                  : t(option.labelKey)
-                              }
-                              onClick={() => setTtlSeconds(option.seconds)}
-                            >
-                              <span>{t(option.shortKey)}</span>
-                              {unavailable ? (
-                                <small>{t("expiry.unavailable")}</small>
-                              ) : null}
-                              {ttlSeconds === option.seconds ? (
-                                <Check size={15} aria-hidden="true" />
-                              ) : null}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      {ttlSeconds === null ? (
-                        <p className="inline-warning">
-                          <InfinityIcon size={14} aria-hidden="true" />
-                          {t("expiry.neverWarning")}
-                        </p>
-                      ) : null}
-                    </div>
-
-                    <div className="field-group">
-                      <div className="field-label">
-                        <span>3</span>
-                        <div>
-                          <label htmlFor="capsule-note">
-                            {t("send.step3.label")}
-                          </label>
-                          <small>{t("send.step3.hint")}</small>
-                        </div>
-                      </div>
-                      <div className="note-field">
-                        <textarea
-                          id="capsule-note"
-                          maxLength={280}
-                          rows={3}
-                          value={note}
-                          disabled={isSending}
-                          placeholder={t("send.step3.placeholder")}
-                          onChange={(event) => setNote(event.target.value)}
-                        />
-                        <span>{note.length}/280</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="field-group">
-                    <div className="field-label">
-                      <span>4</span>
-                      <div>
-                        <label>{t("send.step4.label")}</label>
-                        <small>{t("send.step4.hint")}</small>
-                      </div>
-                    </div>
-                    <div className="option-stack">
-                      <label className="switch-row">
-                        <input
-                          type="checkbox"
-                          checked={anonymous}
-                          disabled={isSending}
-                          onChange={(event) =>
-                            setAnonymous(event.target.checked)
-                          }
-                        />
-                        <span className="switch-copy">
-                          <strong>
-                            <EyeOff size={15} aria-hidden="true" />
-                            {t("anon.title")}
-                          </strong>
-                          <small>{t("anon.detail")}</small>
-                        </span>
-                      </label>
-
-                      <label
-                        className={
-                          mixCandidates.length === 0
-                            ? "switch-row is-unavailable"
-                            : "switch-row"
-                        }
-                      >
-                        <input
-                          type="checkbox"
-                          checked={mixEnabled}
-                          disabled={isSending || mixCandidates.length === 0}
-                          onChange={(event) =>
-                            setMixEnabled(event.target.checked)
-                          }
-                        />
-                        <span className="switch-copy">
-                          <strong>
-                            <Waypoints size={15} aria-hidden="true" />
-                            {t("mix.title")}
-                          </strong>
-                          <small>
-                            {mixCandidates.length === 0
-                              ? t("mix.unavailable")
-                              : t("mix.detail")}
-                          </small>
-                          {/* What the network can actually offer, not what
-                              the feature is called. A small network is not a
-                              secret to keep from whoever is relying on it. */}
-                          {mixStrength ? (
-                            <small className="mix-strength">
-                              {t(`mix.verdict.${mixStrength.verdict}`, {
-                                mixes: mixStrength.mixCount,
-                                operators: mixStrength.operatorCount,
-                                hops: mixStrength.pathLength,
-                              })}
-                            </small>
-                          ) : null}
-                        </span>
-                      </label>
-
-                      {mirrorCandidates.length > 0 ? (
-                        <div className="switch-row as-static">
-                          <Layers size={15} aria-hidden="true" />
-                          <span className="switch-copy">
-                            <strong>{t("mirror.title")}</strong>
-                            <small>{t("mirror.detail")}</small>
-                            <span
-                              className="mirror-options"
-                              role="radiogroup"
-                              aria-label={t("mirror.count")}
-                            >
-                              {[
-                                0,
-                                ...Array.from(
-                                  {
-                                    length: Math.min(
-                                      3,
-                                      mirrorCandidates.length,
-                                    ),
-                                  },
-                                  (_unused, index) => index + 1,
-                                ),
-                              ].map((count) => (
-                                <button
-                                  key={count}
-                                  type="button"
-                                  role="radio"
-                                  aria-checked={mirrorCount === count}
-                                  className={
-                                    mirrorCount === count ? "selected" : ""
-                                  }
-                                  disabled={isSending}
-                                  onClick={() => setMirrorCount(count)}
-                                >
-                                  {count === 0 ? t("mirror.one") : `+${count}`}
-                                </button>
-                              ))}
-                            </span>
-                            {mirrorCount >= 2 ? (
-                              <label className="nested-switch">
-                                <input
-                                  type="checkbox"
-                                  checked={splitAcrossRelays}
-                                  disabled={isSending}
-                                  onChange={(event) =>
-                                    setSplitAcrossRelays(event.target.checked)
-                                  }
-                                />
-                                <span>
-                                  <Shuffle size={13} aria-hidden="true" />
-                                  {t("mirror.split")}
-                                </span>
-                              </label>
-                            ) : null}
-                          </span>
-                        </div>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  {sendStage === "uploading" ? (
-                    <ProgressState
-                      progress={sendProgress}
-                      title={
-                        sendProgress < 0.18
-                          ? t("progress.encrypting")
-                          : t("progress.uploading")
-                      }
-                      detail={t("progress.keepOpen")}
-                    />
-                  ) : null}
-
-                  {sendStage === "error" ? (
-                    <div className="error-banner" role="alert">
-                      <TriangleAlert size={19} />
-                      <div>
-                        <strong>{t("sendError.title")}</strong>
-                        <span>{sendError ? t(sendError) : null}</span>
-                      </div>
-                    </div>
-                  ) : null}
-
-                  <button
-                    className="primary-action"
-                    type="button"
-                    disabled={!file || isSending}
-                    onClick={handleUpload}
-                  >
-                    {isSending ? (
-                      t("action.preparing")
-                    ) : (
-                      <>
-                        <LockKeyhole size={18} />
-                        {t("action.encrypt")}
-                        <Send size={17} />
-                      </>
-                    )}
-                  </button>
-                  <p className="action-note">{t("action.originalUntouched")}</p>
-                </>
-              )}
-            </div>
-          ) : mode === "receive" ? (
-            <div className="flow receive-flow" role="tabpanel">
-              {receiveStage === "downloading" ? (
-                <div className="receive-state centered-state">
-                  <span className="large-state-icon" aria-hidden="true">
-                    <PackageOpen size={31} />
-                  </span>
-                  <h2>{t("receive.opening")}</h2>
-                  <p>{t("receive.openingDetail")}</p>
-                  <ProgressState
-                    progress={receiveProgress}
-                    title={
-                      receiveProgress < 0.82
-                        ? t("receive.downloading")
-                        : t("receive.verifying")
-                    }
-                    detail={t("receive.keyNotSent")}
-                  />
-                </div>
-              ) : receiveStage === "ready" && received ? (
-                <div className="receive-state ready-state">
-                  <div className="success-heading">
-                    <span className="success-icon" aria-hidden="true">
-                      <CheckCircle2 size={29} />
-                    </span>
-                    <div>
-                      <span>{t("receive.readyEyebrow")}</span>
-                      <h2>{t("receive.readyTitle")}</h2>
-                    </div>
-                  </div>
-                  <MetadataCard metadata={received.metadata} received />
-                  <button
-                    className="primary-action"
-                    type="button"
-                    onClick={saveReceivedFile}
-                  >
-                    <Download size={19} />
-                    {t("receive.save", {
-                      filename: received.metadata.filename,
-                    })}
-                  </button>
-                  <button
-                    className="text-action"
-                    type="button"
-                    onClick={clearReceived}
-                  >
-                    <ArrowLeft size={16} />
-                    {t("receive.close")}
-                  </button>
-                </div>
-              ) : (
-                <div className="receive-state receive-empty">
-                  <span className="receive-illustration" aria-hidden="true">
-                    <PackageOpen size={33} />
-                    <span>
-                      <KeyRound size={15} />
-                    </span>
-                  </span>
-                  <h2>
-                    {receiveStage === "error"
-                      ? t("receive.errorTitle")
-                      : t("receive.emptyTitle")}
-                  </h2>
-                  <p>{t("receive.emptyDetail")}</p>
-                  <div className="receive-input">
-                    <label htmlFor="receive-link">
-                      {t("receive.linkLabel")}
-                    </label>
-                    <div>
-                      <Link2 size={18} aria-hidden="true" />
-                      <input
-                        id="receive-link"
-                        type="text"
-                        value={receiveInput}
-                        autoComplete="off"
-                        spellCheck={false}
-                        placeholder="https://…/#capsule=…  ·  ….capsule"
-                        onChange={(event) =>
-                          setReceiveInput(event.target.value)
-                        }
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter") handleReceiveSubmit();
-                        }}
-                      />
-                    </div>
-                  </div>
-                  {receiveStage === "error" ? (
-                    <div className="error-banner compact" role="alert">
-                      <TriangleAlert size={18} />
-                      <span>{receiveError ? t(receiveError) : null}</span>
-                    </div>
-                  ) : null}
-                  <button
-                    className="primary-action"
-                    type="button"
-                    disabled={!receiveInput.trim()}
-                    onClick={handleReceiveSubmit}
-                  >
-                    <PackageOpen size={19} />
-                    {t("receive.open")}
-                  </button>
-                  <div className="hash-explainer">
-                    <KeyRound size={16} />
-                    <p>
-                      <WithCode
-                        text={t("receive.hashExplainer")}
-                        name="fragment"
-                        value="#capsule="
-                      />
-                    </p>
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : null}
+          {modeContent}
         </section>
 
         <PrivacyAside

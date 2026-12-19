@@ -161,10 +161,11 @@ What there is to run, and what there is not:
 | ----------------- | ------------------------------------------------------- |
 | Command line      | Windows, Linux, macOS: anywhere Node 22 does            |
 | Web app           | Any current browser, served from your own machine       |
+| Android app       | Android 7 or newer: the web app, packaged               |
 | `.capsule` viewer | Chrome, Edge, Brave and other Chromium browsers         |
 | Relay             | Anything that runs Node 22 and can be reached by others |
 
-There is **no desktop app** and **no Firefox or Safari extension** yet: opening
+There is **no desktop or iPhone app** and **no Firefox or Safari extension** yet: opening
 a `.capsule` site needs a Chromium browser. Sending and receiving files does
 not need the extension at all.
 
@@ -317,6 +318,56 @@ never answered `/v1/config` at all:
 ```bash
 CAPSULE_ALLOW_PERSISTENT_CAPSULES=false npm run dev:relay   # to refuse them
 ```
+
+### The Android app
+
+The same web app, packaged with [Capacitor](https://capacitorjs.com/) and laid
+out as a phone app: three tabs (send, receive, publish), a menu for the
+network, privacy and language, and every screen fitting without scrolling. It
+talks to the same relays, routes through mixes the same way and asks for one
+permission, the Internet.
+
+**[Download the APK](https://github.com/missingus3r/CAPSULE/releases/download/android-1.6.0/CAPSULE-1.6.0-android.apk)**
+and open it on the phone; Android asks once to allow installs from that app.
+It does not come from a store. Every release is signed with the same key, whose
+certificate SHA-256 is:
+
+```text
+AD:D9:A4:6E:6F:11:00:2A:59:EA:8C:B3:48:CA:37:4B:75:B4:20:93:3B:C6:A0:8B:A9:6B:1D:1A:48:AE:E6:53
+```
+
+`apksigner verify --print-certs CAPSULE-1.6.0-android.apk` shows it. An APK
+signed with anything else is not ours, and Android refuses to install it over
+this one.
+
+What differs from the browser:
+
+- **Saving a received file puts it in Downloads**, with no permission asked,
+  and says so under the button. Android 9 and older, or a phone that refuses,
+  get the share sheet instead.
+- **Share links point to the public web app**, so whoever receives one opens it
+  in any browser, without the app.
+- **Opening a `.capsule` site** still needs a Chromium browser on a computer:
+  there is no extension for phones.
+
+Building it needs JDK 21 and the Android SDK (`ANDROID_HOME`):
+
+```bash
+npm run build:libs
+VITE_APP_SHELL=mobile VITE_PUBLIC_APP_URL=https://missingus3r.github.io/CAPSULE/ \
+  npm run build -w @capsule/web
+npm run build:apk -w @capsule/android
+# apps/android/android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+That is a debug build. A release build (`./gradlew assembleRelease` in
+`apps/android/android`) is signed with the key named by a `keystore.properties`
+file (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`), found next to
+the Android project or at `CAPSULE_KEYSTORE_PROPERTIES`; it is never committed.
+
+`VITE_APP_SHELL=mobile` switches the web app to the phone layout;
+`VITE_PUBLIC_APP_URL` is where share links point, since inside the app the page
+lives at `https://localhost`.
 
 ---
 
@@ -608,6 +659,7 @@ uploads. `--anonymous` turns on all of them.
 ```text
 apps/
   web/        Installable React PWA
+  android/    The web app packaged for Android with Capacitor
   relay/      Ciphertext relay, mix node and site directory
   cli/        Command-line sender, receiver, site publisher and offline packer
   extension/  MV3 browser extension that opens .capsule sites

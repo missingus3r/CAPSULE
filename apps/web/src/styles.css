@@ -2254,3 +2254,445 @@ select.publish-field {
     animation: none;
   }
 }
+
+/* ---- App shell: the Android build (VITE_APP_SHELL=mobile) ----
+ * Same palette and type, laid out as a phone app: a top bar, one screen that
+ * never scrolls the window, a tab bar, and everything else behind a menu. */
+.app-mobile {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  padding-top: env(safe-area-inset-top);
+}
+
+.app-topbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 10px 6px 18px;
+}
+
+.app-topbar .brand {
+  flex: 1;
+}
+
+.app-icon-button,
+.app-conn {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--forest);
+  cursor: pointer;
+}
+
+.app-icon-button:active,
+.app-conn:active {
+  background: var(--mint-soft);
+}
+
+.app-conn-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--muted-light);
+  box-shadow: 0 0 0 4px rgba(139, 150, 145, 0.18);
+}
+
+.app-conn.is-online .app-conn-dot {
+  background: #3f9a6f;
+  box-shadow: 0 0 0 4px rgba(63, 154, 111, 0.18);
+}
+
+.app-conn.is-offline .app-conn-dot {
+  background: var(--danger);
+  box-shadow: 0 0 0 4px rgba(168, 71, 52, 0.18);
+}
+
+.app-screen {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: 4px 12px 10px;
+}
+
+.app-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  border-radius: 26px;
+}
+
+.app-panel > * {
+  min-height: 0;
+}
+
+.app-mobile .flow {
+  padding: 18px 18px 20px;
+}
+
+.app-tabbar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-top: 1px solid var(--line);
+  background: rgba(255, 253, 248, 0.96);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.app-tabbar button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 4px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.app-tabbar button.active {
+  color: var(--forest);
+}
+
+.app-tabbar button.active::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 30%;
+  right: 30%;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: var(--coral);
+}
+
+.app-tabbar .tab-dot {
+  top: 8px;
+  right: calc(50% - 18px);
+}
+
+.app-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  justify-content: flex-end;
+  background: rgba(16, 46, 40, 0.32);
+}
+
+.app-sheet {
+  display: flex;
+  flex-direction: column;
+  width: min(88vw, 380px);
+  height: 100%;
+  padding-top: env(safe-area-inset-top);
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+
+.app-sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 8px 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.app-sheet-head strong {
+  flex: 1;
+  color: var(--ink);
+  font-size: 17px;
+}
+
+.app-sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+.app-menu-list {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app-menu-list button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--paper-soft);
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 650;
+  text-align: left;
+}
+
+.app-menu-list button span {
+  flex: 1;
+}
+
+.app-sheet .privacy-aside {
+  position: static;
+  padding: 20px 18px;
+  border-radius: 20px;
+  box-shadow: none;
+}
+
+.app-sheet .privacy-aside .connection {
+  margin-bottom: 0;
+}
+
+.app-sheet .privacy-aside .connection + * {
+  margin-top: 1.2rem;
+}
+
+.app-about {
+  display: grid;
+  gap: 10px;
+  color: var(--ink);
+}
+
+.app-about-note {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* Compact form in the app shell: everything on one screen. */
+.app-mobile .field-group + .field-group,
+.app-mobile .form-grid {
+  margin-top: 14px;
+}
+
+.app-mobile .form-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+.app-mobile .field-label {
+  margin-bottom: 8px;
+}
+
+.app-mobile .field-label small,
+.app-mobile .action-note {
+  display: none;
+}
+
+.app-mobile .drop-zone {
+  min-height: 0;
+  padding: 14px;
+}
+
+.app-mobile .drop-zone label {
+  min-height: 92px;
+  padding: 10px;
+}
+
+.app-mobile .expiry-options {
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.app-mobile .expiry-options button {
+  min-height: 46px;
+  padding: 8px 6px;
+}
+
+.app-mobile .note-field textarea {
+  min-height: 46px;
+  height: 46px;
+  resize: none;
+  padding: 12px 14px;
+}
+
+.app-mobile .primary-action {
+  margin-top: 16px;
+}
+
+.app-row-button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--paper-soft);
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.app-row-button span {
+  flex: 1;
+}
+
+.app-sheet-backdrop-bottom {
+  align-items: flex-end;
+  justify-content: stretch;
+}
+
+.app-sheet-bottom {
+  width: 100%;
+  height: auto;
+  max-height: 82dvh;
+  border-radius: 24px 24px 0 0;
+  padding-top: 0;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.app-mobile .publish-pickers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.app-mobile .publish-pickers .picker {
+  min-height: 48px;
+}
+
+.app-mobile .publish-optin small {
+  display: none;
+}
+
+.app-mobile .publish-optin {
+  padding: 12px 14px;
+}
+
+.app-mobile .inline-warning {
+  margin-top: 10px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.app-mobile .publish-step-actions {
+  margin-top: 8px;
+}
+
+/* Real phones lose height to the status and navigation bars (a 390×740 viewport
+ * is common): tighten the publish form, and never clip — if a screen still does
+ * not fit (large system font), its panel scrolls inside instead of cutting off. */
+.app-panel {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.app-mobile .flow {
+  padding: 16px 16px 18px;
+}
+
+.app-mobile .publish-pickers .picker {
+  min-height: 46px;
+  padding: 8px 10px;
+}
+
+.app-mobile .publish-step-actions .secondary-action,
+.app-mobile .flow .secondary-action {
+  min-height: 42px;
+  padding-block: 8px;
+}
+
+.app-mobile .publish-field {
+  min-height: 44px;
+  padding-block: 10px;
+}
+
+.app-mobile .publish-optin {
+  padding: 10px 12px;
+}
+
+.app-mobile .publish-optin strong {
+  font-size: 13.5px;
+}
+
+.app-mobile .primary-action {
+  min-height: 50px;
+  margin-top: 12px;
+}
+
+@media (max-height: 800px) {
+  .app-mobile .field-group + .field-group,
+  .app-mobile .form-grid {
+    margin-top: 10px;
+  }
+
+  .app-mobile .field-label {
+    margin-bottom: 6px;
+  }
+
+  .app-mobile .inline-warning {
+    margin-top: 8px;
+    padding: 6px 9px;
+    font-size: 11.5px;
+  }
+
+  .app-mobile .app-topbar {
+    padding-block: 6px 4px;
+  }
+
+  .app-mobile .drop-zone label {
+    min-height: 76px;
+  }
+}
+
+@media (max-height: 720px) {
+  .app-mobile .flow {
+    padding: 12px 14px 14px;
+  }
+
+  .app-mobile .publish-pickers .picker {
+    min-height: 40px;
+  }
+
+  .app-mobile .publish-step-actions .secondary-action,
+  .app-mobile .flow .secondary-action,
+  .app-mobile .publish-field {
+    min-height: 38px;
+    padding-block: 6px;
+  }
+
+  .app-mobile .primary-action {
+    min-height: 46px;
+    margin-top: 10px;
+  }
+
+  .app-mobile .field-label > span {
+    width: 22px;
+    height: 22px;
+  }
+
+  .app-tabbar button {
+    padding: 7px 4px 9px;
+  }
+}
+
+.app-saved-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  color: #3f9a6f;
+  font-size: 13px;
+  font-weight: 700;
+}

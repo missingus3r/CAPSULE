@@ -1,3 +1,4 @@
+import { saveOnDevice } from "./device-save";
 import {
   loadSiteIdentity,
   type SiteIdentity,
@@ -138,14 +139,18 @@ export async function importSiteKeyFile(file: File): Promise<{
  * Deliberately not optional and deliberately first: by the time somebody
  * discovers they needed it, the name is already gone.
  */
-export function downloadSiteKeyFile(file: SiteIdentityFile): void {
+export async function downloadSiteKeyFile(
+  file: SiteIdentityFile,
+): Promise<void> {
   const blob = new Blob([JSON.stringify(file, null, 2)], {
     type: "application/json",
   });
+  const name = `${file.name.replace(/\.capsule$/u, "")}.capsulekey`;
+  if (await saveOnDevice(blob, name)) return;
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `${file.name.replace(/\.capsule$/u, "")}.capsulekey`;
+  link.download = name;
   link.click();
   URL.revokeObjectURL(url);
 }

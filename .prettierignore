@@ -9,3 +9,10 @@ package-lock.json
 # inline, so formatting it would fight the generator on every run.
 docs/index.html
 docs/diagrams
+
+# Android build outputs and the web build Capacitor copies into the project.
+apps/android/android/build
+apps/android/android/app/build
+apps/android/android/.gradle
+apps/android/android/app/src/main/assets
+apps/android/android/capacitor-cordova-android-plugins

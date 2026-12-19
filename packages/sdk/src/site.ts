@@ -151,6 +151,8 @@ export interface PublishSiteOptions {
   sequence: number;
   anonymity?: CapsuleAnonymityOptions;
   transport?: RelayTransportFactory;
+  /** Bytes per chunk. Through a mix network it has to fit one mix message. */
+  chunkSize?: number;
   fetchImpl?: FetchLike;
   signal?: AbortSignal;
   onProgress?: (progress: TransferProgress) => void;
@@ -187,6 +189,7 @@ export async function publishSite(
       ? { mirrorRelayUrls: options.mirrorRelayUrls }
       : {}),
     ...(options.replication ? { replication: options.replication } : {}),
+    ...(options.chunkSize ? { chunkSize: options.chunkSize } : {}),
     // A site is public content held by a relay that has no business knowing
     // how big it is or what it was called on disk. Padding and a neutral name
     // are the default here rather than an option the publisher must remember.

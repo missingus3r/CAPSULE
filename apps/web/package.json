@@ -11,6 +11,9 @@
     "typecheck": "tsc --noEmit --pretty false"
   },
   "dependencies": {
+    "@capacitor/core": "^8.7.1",
+    "@capacitor/filesystem": "^8.1.6",
+    "@capacitor/share": "^8.0.3",
     "@capsule/mixnet": "1.6.1",
     "@capsule/protocol": "1.6.1",
     "@capsule/sdk": "1.6.1",

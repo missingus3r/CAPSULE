@@ -1,0 +1,19 @@
+{
+  "name": "@capsule/android",
+  "version": "1.6.1",
+  "private": true,
+  "description": "Android app: the CAPSULE web app (apps/web) packaged with Capacitor.",
+  "scripts": {
+    "sync": "cap sync android",
+    "build:apk": "cap sync android && cd android && ./gradlew assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/core": "^8.7.1",
+    "@capacitor/filesystem": "^8.1.6",
+    "@capacitor/share": "^8.0.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.7.1"
+  }
+}

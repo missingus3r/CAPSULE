@@ -1,4 +1,5 @@
 import { siteManifestFile, type SiteFile } from "@capsule/protocol";
+import { MIX_CHUNK_SIZE } from "@capsule/mixnet";
 import {
   publishSite,
   selectRelays,
@@ -130,7 +131,7 @@ export function PublishSite({
       if (selected === "new") {
         const { createSiteIdentity } = await import("@capsule/sdk");
         const created = await createSiteIdentity();
-        downloadSiteKeyFile(created.file);
+        await downloadSiteKeyFile(created.file);
         identity = created.identity;
         createdAt = created.file.createdAt;
       } else {
@@ -176,7 +177,7 @@ export function PublishSite({
         ttlSeconds: ttl,
         sequence,
         ...(title.trim() ? { title: title.trim() } : {}),
-        ...(transport ? { transport } : {}),
+        ...(transport ? { transport, chunkSize: MIX_CHUNK_SIZE } : {}),
         onProgress: (value) =>
           setProgress(
             Math.max(
