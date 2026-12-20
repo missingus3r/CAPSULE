@@ -156,6 +156,19 @@ describe("relay request fuzzing", () => {
         response.statusCode,
         `seed ${seed} produced ${response.statusCode}: ${response.body}`,
       ).toBeLessThan(500);
+      // The mix can land on the one body that is not malformed at all: an
+      // empty capsule (a real manifest, no chunks, no bytes, a usable expiry).
+      // The relay is right to store it; seed 901132 is one such body.
+      if (response.statusCode === 201) {
+        expect(payload, `seed ${seed} was stored`).toMatchObject({
+          encryptedManifest: Buffer.from("ok").toString("base64url"),
+          chunkCount: 0,
+          totalCiphertextBytes: 0,
+        });
+        expect(typeof response.json().capsuleId).toBe("string");
+        continue;
+      }
+      expect(response.statusCode).toBeGreaterThanOrEqual(400);
       expect(typeof response.json().code).toBe("string");
     }
   });
