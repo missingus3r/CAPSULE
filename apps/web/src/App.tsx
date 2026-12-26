@@ -1736,6 +1736,14 @@ export default function App() {
                         v{CAPSULE_VERSION}
                       </a>
                     </p>
+                    {import.meta.env.VITE_BUILT_BY?.trim() ? (
+                      <p className="app-about-note">
+                        ✍️{" "}
+                        {t("app.builtBy", {
+                          name: import.meta.env.VITE_BUILT_BY.trim(),
+                        })}
+                      </p>
+                    ) : null}
                     <p className="app-about-note">{t("footer.noTracking")}</p>
                   </div>
                 ) : null}

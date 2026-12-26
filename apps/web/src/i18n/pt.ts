@@ -261,6 +261,7 @@ export const pt: Messages = {
   "network.peers": "{count} vizinhos",
 
   "footer.noTracking": "Sem analytics e sem rastreadores de terceiros.",
+  "app.builtBy": "Compilado por {name}",
 
   "size.unknown": "Tamanho desconhecido",
   "mime.pdf": "Documento PDF",

@@ -269,6 +269,7 @@ export const en = {
   "network.peers": "{count} peers",
 
   "footer.noTracking": "No analytics and no third-party trackers.",
+  "app.builtBy": "Built by {name}",
 
   "size.unknown": "Unknown size",
   "mime.pdf": "PDF document",
